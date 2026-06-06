@@ -1,0 +1,93 @@
+export type UserRole = 'owner' | 'tenant';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface PropertyLocation {
+  landmark: string;
+  area: string;
+  city: string;
+  district: string;
+}
+
+export interface Property {
+  id: string;
+  owner_id: string;
+  location: PropertyLocation;
+  pics: string[];
+  type: 'room' | 'flat';
+  no_of_rooms: number;
+  no_of_flats: number;
+  room_desc_id?: string;
+  flat_desc_id?: string;
+  description?: Room[] | Flat[];
+}
+
+export interface Room {
+  id: string;
+  property_id: string;
+  size: string;
+  rent_price: number;
+  expected_tenant: {
+    gender: 'male' | 'female' | 'any';
+    marital_status: 'bachelor' | 'married' | 'any';
+    occupation: 'student' | 'working' | 'any';
+    max_roommates: number;
+  };
+}
+
+export interface Flat {
+  id: string;
+  property_id: string;
+  rent_price: number;
+  no_of_rooms: number;
+  bathrooms: number;
+  kitchens: number;
+  tenant_expectations: {
+    type: 'family' | 'individuals' | 'any';
+    max_flatmates: number;
+  };
+}
+
+export interface RentalRequest {
+  id: string;
+  property_id: string;
+  tenant_id: string;
+  status: 'pending' | 'approved' | 'rejected' | 'meeting_scheduled';
+  payment_completed: boolean;
+  meeting_time?: string;
+}
+
+export interface Notification {
+  id: string;
+  user_id: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface UserPreference {
+  gender: 'male' | 'female' | 'any';
+  marital_status: 'bachelor' | 'married' | 'any';
+  roommates: number;
+  budget: number;
+  preference: 'room' | 'flat' | 'any';
+}
+
+export interface PropertyFilters {
+  city?: string;
+  area?: string;
+  type?: 'room' | 'flat';
+  minRent?: number;
+  maxRent?: number;
+  minRooms?: number;
+  maxRoommates?: number;
+  gender?: string;
+  maritalStatus?: string;
+  occupation?: string;
+}
