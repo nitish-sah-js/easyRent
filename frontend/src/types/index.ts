@@ -17,6 +17,15 @@ export interface PropertyLocation {
 export interface Property {
   id: string;
   owner_id: string;
+  title?: string;
+  description?: string | Room[] | Flat[];
+  rent?: number;
+  address?: string;
+  area?: string;
+  city?: string;
+  district?: string;
+  latitude?: number;
+  longitude?: number;
   location: PropertyLocation;
   pics: string[];
   type: 'room' | 'flat';
@@ -24,11 +33,13 @@ export interface Property {
   no_of_flats: number;
   room_desc_id?: string;
   flat_desc_id?: string;
-  description?: Room[] | Flat[];
+  details?: Room[] | Flat[];
   // Signed, time-limited URLs for `pics` (which stores object keys), added by the API on read.
   pic_urls?: string[];
-  // Lowest matching room/flat rent, returned by the search endpoint
+// Lowest matching room/flat rent, returned by the search endpoint
   rent_price?: number;
+  // Distance in meters from a queried landmark (returned by /properties/nearby)
+  distance?: number;
 }
 
 export interface Room {
@@ -118,4 +129,5 @@ export type RootStackParamList = {
   EditProperty: { property: Property };
   PropertyDetail: { id: string };
   ScheduleMeeting: { request: RentalRequest };
+  NearbySearch: undefined;
 };

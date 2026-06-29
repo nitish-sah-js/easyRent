@@ -6,6 +6,7 @@ import {
   updateProperty,
   deleteProperty,
   searchProperties,
+  getNearbyProperties,
   uploadPropertyImages,
 } from '../services/propertyService';
 import { createRoom, getRoomsByProperty, updateRoom, deleteRoom } from '../services/roomService';
@@ -16,8 +17,39 @@ import { AuthRequest } from '../middleware/auth';
 export const create = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const ownerId = req.user!.id;
-    const { location, pics, type, no_of_rooms, no_of_flats } = req.body;
-    const property = await createProperty({ owner_id: ownerId, location, pics, type, no_of_rooms, no_of_flats });
+    const {
+      title,
+      description,
+      rent,
+      latitude,
+      longitude,
+      address,
+      area,
+      city,
+      district,
+      location,
+      pics,
+      type,
+      no_of_rooms,
+      no_of_flats,
+    } = req.body;
+    const property = await createProperty({
+      owner_id: ownerId,
+      title,
+      description,
+      rent,
+      latitude,
+      longitude,
+      address,
+      area,
+      city,
+      district,
+      location,
+      pics,
+      type,
+      no_of_rooms,
+      no_of_flats,
+    });
     res.status(201).json({ message: 'Property created', property });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -43,14 +75,14 @@ export const getProperty = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    let description = null;
+    let details = null;
     if (property.type === 'room') {
-      description = await getRoomsByProperty(id);
+      details = await getRoomsByProperty(id);
     } else if (property.type === 'flat') {
-      description = await getFlatsByProperty(id);
+      details = await getFlatsByProperty(id);
     }
 
-    res.json({ property: { ...property, description } });
+    res.json({ property: { ...property, details } });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
   }
@@ -117,6 +149,27 @@ export const search = async (req: Request, res: Response): Promise<void> => {
       maritalStatus: maritalStatus as string,
       occupation: occupation as string,
     });
+    res.json({ properties });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+};
+
+export const nearby = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { latitude, longitude, radius } = req.query;
+    if (latitude === undefined || longitude === undefined) {
+      res.status(400).json({ error: 'latitude and longitude are required' });
+      return;
+    }
+    const lat = parseFloat(latitude as string);
+    const lng = parseFloat(longitude as string);
+    const rad = radius ? parseFloat(radius as string) : 5000;
+    if (Number.isNaN(lat) || Number.isNaN(lng) || Number.isNaN(rad)) {
+      res.status(400).json({ error: 'latitude, longitude, and radius must be numeric' });
+      return;
+    }
+    const properties = await getNearbyProperties(lat, lng, rad);
     res.json({ properties });
   } catch (error: any) {
     res.status(400).json({ error: error.message });

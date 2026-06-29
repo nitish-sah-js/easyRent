@@ -57,18 +57,22 @@ export const PropertyDetailScreen: React.FC<Props> = ({ navigation, route }) => 
   }
   if (!property) return null;
 
-  const description = property.description as Room[] | Flat[] | undefined;
-  const hasDetails = description && Array.isArray(description) && description.length > 0;
+  const details =
+    property.details ?? (Array.isArray(property.description) ? (property.description as Room[] | Flat[]) : undefined);
+  const hasDetails = details && Array.isArray(details) && details.length > 0;
 
   return (
     <ScreenContainer scroll>
       <Badge label={property.type.toUpperCase()} />
       <Text style={[typo.h1, { color: colors.text, marginTop: spacing.sm }]}>
-        {property.location.area}, {property.location.city}
+        {property.title || `${property.location.area}, ${property.location.city}`}
       </Text>
       <Text style={[typo.body, { color: colors.textMuted, marginTop: 2 }]}>
-        {property.location.landmark}, {property.location.district}
+        {property.address || property.location.landmark}, {property.district || property.location.district}
       </Text>
+      {typeof property.description === 'string' && property.description ? (
+        <Text style={[typo.body, { color: colors.text, marginTop: spacing.md }]}>{property.description}</Text>
+      ) : null}
 
       {property.pic_urls && property.pic_urls.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: spacing.lg }}>
@@ -81,14 +85,14 @@ export const PropertyDetailScreen: React.FC<Props> = ({ navigation, route }) => 
       {hasDetails && (
         <Card padded style={{ marginTop: spacing.lg }}>
           <Text style={[typo.bodySm, { color: colors.textMuted }]}>Rent per month</Text>
-          <Text style={[typo.display, { color: colors.primary }]}>${(description![0] as any).rent_price}</Text>
+          <Text style={[typo.display, { color: colors.primary }]}>${(details![0] as any).rent_price}</Text>
         </Card>
       )}
 
       {property.type === 'room' && hasDetails && (
         <View style={{ marginTop: spacing.lg }}>
           <Text style={[typo.h2, { color: colors.text, marginBottom: spacing.sm }]}>Room Details</Text>
-          {(description as Room[]).map((room, index) => (
+          {(details as Room[]).map((room, index) => (
             <Card key={room.id || index}>
               <Row label="Rent" value={`$${room.rent_price}`} />
               <Row label="Gender preference" value={room.expected_tenant.gender} />
@@ -103,7 +107,7 @@ export const PropertyDetailScreen: React.FC<Props> = ({ navigation, route }) => 
       {property.type === 'flat' && hasDetails && (
         <View style={{ marginTop: spacing.lg }}>
           <Text style={[typo.h2, { color: colors.text, marginBottom: spacing.sm }]}>Flat Details</Text>
-          {(description as Flat[]).map((flat, index) => (
+          {(details as Flat[]).map((flat, index) => (
             <Card key={flat.id || index}>
               <Row label="Rooms" value={flat.no_of_rooms} />
               <Row label="Rent" value={`$${flat.rent_price}`} />

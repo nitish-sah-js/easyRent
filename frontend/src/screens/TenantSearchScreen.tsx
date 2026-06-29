@@ -71,9 +71,9 @@ export const TenantSearchScreen: React.FC<Props> = ({ navigation }) => {
       <Thumbnail uri={item.pic_urls?.[0]} height={110} style={{ marginBottom: spacing.sm }} />
       <Badge label={item.type.toUpperCase()} />
       <Text style={[typo.bodySm, { color: colors.text, fontWeight: '600', marginTop: 6 }]} numberOfLines={1}>
-        {item.location.area}, {item.location.city}
+        {item.title || `${item.location.area}, ${item.location.city}`}
       </Text>
-      <Text style={[typo.caption, { color: colors.textMuted }]} numberOfLines={1}>{item.location.landmark}</Text>
+      <Text style={[typo.caption, { color: colors.textMuted }]} numberOfLines={1}>{item.address || item.location.landmark}</Text>
     </Card>
   );
 
@@ -82,15 +82,24 @@ export const TenantSearchScreen: React.FC<Props> = ({ navigation }) => {
       <Thumbnail uri={item.pic_urls?.[0]} height={150} style={{ marginBottom: spacing.md }} />
       <Badge label={item.type.toUpperCase()} />
       <Text style={[typo.title, { color: colors.text, marginTop: 8 }]}>
-        {item.location.area}, {item.location.city}
+        {item.title || `${item.location.area}, ${item.location.city}`}
       </Text>
-      <Text style={[typo.bodySm, { color: colors.textMuted, marginTop: 2 }]}>{item.location.landmark}</Text>
+      <Text style={[typo.bodySm, { color: colors.textMuted, marginTop: 2 }]}>{item.address || item.location.landmark}</Text>
     </Card>
   );
 
   return (
-    <ScreenContainer>
+    <ScreenContainer scroll>
       <Text style={[typo.h1, { color: colors.text, marginBottom: spacing.lg }]}>Find a Property</Text>
+
+      <Button
+        title="Search near a landmark"
+        icon="location"
+        variant="outline"
+        onPress={() => navigation.navigate('NearbySearch')}
+        fullWidth
+        style={{ marginBottom: spacing.lg }}
+      />
 
       <DropdownPicker placeholder="District" value={district} options={districtOptions} onChange={setDistrict} />
       <DropdownPicker placeholder="City" value={city} options={cityOptions} onChange={setCity} />
@@ -122,20 +131,19 @@ export const TenantSearchScreen: React.FC<Props> = ({ navigation }) => {
         </>
       )}
 
-      <FlatList
-        data={properties}
-        keyExtractor={(item) => item.id}
-        renderItem={renderProperty}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
-        ListEmptyComponent={
-          <EmptyState
-            icon="search"
-            title={searched ? 'No properties found' : 'Search for a place'}
-            subtitle={searched ? 'Try a different city, area, or type.' : 'Filter by city, area, or property type.'}
-          />
-        }
-      />
+      {properties.length === 0 ? (
+        <EmptyState
+          icon="search"
+          title={searched ? 'No properties found' : 'Search for a place'}
+          subtitle={searched ? 'Try a different city, area, or type.' : 'Filter by city, area, or property type.'}
+        />
+      ) : (
+        <View style={{ paddingBottom: spacing.xl }}>
+          {properties.map((item) => (
+            <View key={item.id}>{renderProperty({ item })}</View>
+          ))}
+        </View>
+      )}
     </ScreenContainer>
   );
 };

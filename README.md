@@ -33,6 +33,7 @@ The app is a monorepo with an Express + PostgreSQL backend and an Expo (React Na
 ### Tenant
 - **Profile / preferences**: own gender, household type (individual/family), marital status, desired property type, budget, and either roommate count (room) or headcount — male adults / female adults / children (flat).
 - **Search** by city, area, and property type, with **autocomplete** on city/area (static suggestions for now).
+- **Nearby / Landmark search**: type any place name (autocompleted via the backend Nominatim proxy) to see a map with a marker, plus all listings within a 5 km radius (PostGIS `ST_DWithin`). Results ranked by distance, with rich popups on web or a bottom-sheet preview on mobile.
 - **Property detail** with photo gallery, rent, and the listing's expected-tenant criteria.
 - **Request to rent**; track request status; **mock payment** to reveal the landmark once approved.
 
@@ -54,10 +55,11 @@ The app is a monorepo with an Express + PostgreSQL backend and an Expo (React Na
 |------|------------|
 | Frontend | Expo SDK 54, React 19, React Native 0.81, TypeScript, React Navigation 7 |
 | Backend | Node.js, Express 5, TypeScript 6 |
-| Database | PostgreSQL (`pg`, raw parameterized SQL — no ORM) |
+| Database | PostgreSQL (`pg`, raw parameterized SQL — no ORM) + PostGIS for spatial search |
 | Auth | JWT (`jsonwebtoken`), `bcryptjs` |
 | Object storage | S3-compatible (**Supabase Storage**) via AWS SDK v3 + presigned URLs |
 | Email | NodeMailer (SMTP) |
+| Maps / geocoding | **OpenStreetMap** tiles + **Nominatim** (proxied through the backend for the OSM-required `User-Agent`) |
 | Validation | `express-validator` |
 | Icons / images | `@expo/vector-icons` (Ionicons), `expo-image-picker` |
 
@@ -72,7 +74,7 @@ easyRent/
 │   │   ├── app.ts              # Express entry: middleware, routes, error handler, server bootstrap
 │   │   ├── config/             # env config, pg pool, DB init/migrations, S3 client, email transport
 │   │   ├── controllers/        # HTTP handlers (thin) — parse req, call service, shape response
-│   │   ├── services/           # business logic + all SQL
+│   │   ├── services/           # business logic + all SQL + the Nominatim proxy (locationService.ts)
 │   │   ├── routes/             # endpoint → controller wiring + middleware
 │   │   ├── middleware/         # auth (JWT + role guards), express-validator schemas
 │   │   ├── models/             # TypeScript interfaces/enums (not active records)
@@ -81,14 +83,15 @@ easyRent/
 │   └── tsconfig.json
 └── frontend/
     ├── App.tsx                 # provider tree + themed NavigationContainer
+    ├── assets/                 # static assets (e.g. leaflet.html bundled for react-native-leaflet-view)
     └── src/
         ├── navigation/         # auth gate, role-based tabs + stacks, tab icons
-        ├── screens/            # 11 screens (auth, search, dashboard, detail, requests, etc.)
-        ├── components/         # design-system: Button, Card, Input, AutocompleteInput, OptionGroup, Badge, Thumbnail, IconButton, EmptyState, ScreenContainer
+        ├── screens/            # 12 screens (auth, search, dashboard, detail, requests, nearby, etc.)
+        ├── components/         # design-system + map components: Button, Card, Input, OptionGroup, Badge, Thumbnail, IconButton, EmptyState, ScreenContainer, NominatimSearchBar, NearbyMap (+ .web variant), NearbyPropertyCard, PropertyLocationPicker (+ .web variant)
         ├── context/            # AuthContext, ThemeContext, ToastContext
         ├── theme/              # tokens (spacing/radius/type/shadow) + light/dark colors
         ├── constants/          # static location suggestions
-        ├── services/           # axios client + typed API methods
+        ├── services/           # axios client + typed API methods (authService, propertyService, requestService, recommendationService, notificationService, locationService)
         └── types/              # shared TS types + navigation param lists
 ```
 
@@ -131,7 +134,7 @@ The flow: the app talks to one Express API over JSON; every request carries a JW
 routes/ → controllers/ → services/ → config/database.ts (pg Pool)
 ```
 
-- **routes** map HTTP paths to controllers and stack middleware (auth, role, validation). Mounted in `app.ts` under `/auth`, `/properties`, `/requests`, `/recommendations`, `/notifications` (+ `GET /health`).
+- **routes** map HTTP paths to controllers and stack middleware (auth, role, validation). Mounted in `app.ts` under `/auth`, `/properties`, `/requests`, `/recommendations`, `/notifications`, `/locations` (+ `GET /health`).
 - **controllers** are thin: read `req.user`/`req.body`/`req.params`, call a service, return JSON. They own try/catch and map thrown errors to `400 { error }` (services throw plain `Error`).
 - **services** hold all logic and **all DB access** as raw parameterized SQL against a shared `pool`. No ORM.
 - **models** are interfaces only.
@@ -211,9 +214,10 @@ erDiagram
 
 **users** — `id, email (unique), name, password (bcrypt), role ('owner'|'tenant'), timestamps`
 
-**properties** — `id, owner_id → users, location JSONB, pics TEXT[], type ('room'|'flat'), no_of_rooms, no_of_flats, room_desc_id, flat_desc_id, timestamps`
+**properties** — `id, owner_id → users, location JSONB, pics TEXT[], type ('room'|'flat'), no_of_rooms, no_of_flats, room_desc_id, flat_desc_id, location_point GEOGRAPHY(Point, 4326), timestamps`
 - `location` = `{ landmark, area, city, district }`
 - `pics` stores **object keys** (signed into URLs on read — see [Image Uploads](#image-uploads--signed-urls)).
+- `location_point` is a PostGIS geography populated from the picker's lat/lng; it's the column `/properties/nearby` filters against with `ST_DWithin`. Properties with NULL `location_point` (e.g. created before the picker was added) are invisible to nearby search.
 
 **rooms** — `id, property_id → properties, size, rent_price, expected_tenant JSONB, timestamps`
 - `expected_tenant` = `{ gender: male|female|any, household: individual|family|any, marital_status: bachelor|married|any, max_roommates }`
@@ -249,6 +253,7 @@ Auth column: 🔓 public · 🔐 any logged-in user · 👤 owner only · 🧍 t
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/search` | 🔓 | Filter by `city, area, type, minRent, maxRent, minRooms, …`; results include signed `pic_urls` |
+| GET | `/nearby` | 🔐 | Spatial search (`latitude, longitude, radius` in m, default 5 km). Uses PostGIS `ST_DWithin` + `ST_Distance` for ranking; results include a `distance` (m) field. Requires `authMiddleware`. |
 | GET | `/:id` | 🔓 | Property + `description` (its rooms/flats) + `pic_urls` |
 | POST | `/` | 👤 | Create property (validated) |
 | POST | `/upload` | 👤 | Upload base64 images → `{ keys, urls }` |
@@ -263,6 +268,12 @@ Auth column: 🔓 public · 🔐 any logged-in user · 👤 owner only · 🧍 t
 | GET | `/flats/:propertyId` | 🔐 | Flats for a property |
 | PUT | `/flats/:id` | 👤 | Update flat (ownership-scoped) |
 | DELETE | `/flats/:id` | 👤 | Delete flat (ownership-scoped) |
+
+### Locations — `/locations` (Nominatim proxy)
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/search` | 🔐 | Forward geocoding — `q` (≥3 chars), `limit` (1–10); in-memory cached 1 h; throttled to 1 req/s upstream; sets a valid identifying `User-Agent` per the OSM Nominatim usage policy. |
+| GET | `/reverse` | 🔐 | Reverse geocoding — `latitude, longitude`; same caching and throttling. |
 
 ### Rental Requests — `/requests`
 | Method | Path | Auth | Description |
@@ -305,6 +316,16 @@ Each result includes `rent_price`, `matched_type`, and signed `pic_urls`.
 
 ---
 
+## Nearby / Landmark Search
+
+Tenants can pick a place by name (autocompleted through the Nominatim proxy) and see every listing within a configurable radius, ranked by distance. The query is PostGIS-backed, not address-based, so a property must have a `location_point` (saved when the owner placed a pin on the map) to be discoverable.
+
+- **Frontend** (`NearbySearchScreen.tsx` + `NominatimSearchBar` + `NearbyMap` variants): the web map uses direct Leaflet in the DOM with rich HTML popups (image, rent, bedrooms, distance, View Details button); the mobile variant uses `react-native-leaflet-view` inside a WebView and shows a bottom-sheet preview when a marker is tapped.
+- **Backend** (`services/propertyService.ts:getNearbyProperties` + `controllers/propertyController.ts:nearby`): PostGIS `ST_DWithin(location_point, ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography, radius_m)` with `ST_Distance` ordering; each row is signed into `pic_urls` like every other read endpoint.
+- **Nominatim usage policy** (`services/locationService.ts`): all Nominatim calls go through the backend proxy so the request carries a valid identifying `User-Agent` (required, otherwise Nominatim returns 403), throttled to 1 req/s upstream, and results are cached in memory for 1 h. The proxy exposes `GET /locations/search` (forward) and `GET /locations/reverse` — both `authMiddleware`-protected.
+
+---
+
 ## Image Uploads & Signed URLs
 
 The storage bucket is **private**, so the app never stores public links:
@@ -321,9 +342,10 @@ This works with AWS S3 too — set `S3_ENDPOINT`/`S3_PUBLIC_URL` only for S3-com
 ## Frontend Design System
 
 - **Theme tokens** in `src/theme/` (spacing, radius, typography, shadow) and `lightColors`/`darkColors` (indigo accent). Components read them via `useTheme()`, so dark mode is a live toggle (Profile → Appearance: System / Light / Dark).
-- **Shared components** (`src/components/`): `ScreenContainer`, `Button` (primary/outline/success/danger/ghost), `Card`, `Input`, `AutocompleteInput`, `OptionGroup`, `Badge`, `Thumbnail`, `IconButton`, `EmptyState`. Interactive ones use `Pressable` with web hover + pointer cursor.
+- **Shared components** (`src/components/`): `ScreenContainer` (with optional `scrollRef` prop so screens can programmatically scroll a focused `TextInput` above the keyboard via `UIManager.measureLayout`), `Button` (primary/outline/success/danger/ghost), `Card`, `Input`, `DropdownPicker`, `OptionGroup`, `Badge`, `Thumbnail`, `IconButton`, `EmptyState`, `NominatimSearchBar` (debounced place autocomplete), `NearbyMap` + `NearbyMap.web.tsx`, `NearbyPropertyCard`, `PropertyLocationPicker` (+ web variant). Interactive ones use `Pressable` with web hover + pointer cursor.
 - **Toasts** replace blocking alerts for success/error feedback; destructive confirmations (delete, mock payment) remain native dialogs.
-- **Autocomplete**: `AutocompleteInput` + `constants/locations.ts` power city/area suggestions on Search and Add/Edit Property.
+- **Map components**: `PropertyLocationPicker` (owner create/edit) and `NearbyMap` (tenant search) each have a `.web.tsx` (direct Leaflet in the DOM) and a default (native, `react-native-leaflet-view` in a WebView). Screens stay platform-agnostic.
+- **Keyboard handling in forms**: `ScreenContainer scroll` is the keyboard-aware container (`KeyboardAvoidingView` on iOS + `ScrollView` with `keyboardShouldPersistTaps="handled"`). It deliberately registers **no global keyboard listeners**; the Add-Property screen passes its own `scrollRef` and uses `UIManager.measureLayout` at focus time to scroll the focused field above the keyboard smoothly. Add-Property's reverse-geocoded address also fills only on the **first** coordinate change (`autoFilledOnce` ref) — manual edits are never overwritten.
 
 ---
 
@@ -390,7 +412,7 @@ Other scripts: `npm run web`, `npm run android`, `npm run ios`, `npm run lint`.
 - `helmet` + permissive `cors` are enabled; tighten CORS origins for production.
 
 ## Known Limitations / Roadmap
-- City/area autocomplete uses **static** data (`constants/locations.ts`); a `GET /locations` endpoint would make it dynamic without changing the component API.
-- The recommendation results endpoint exists but isn't yet surfaced on a dedicated tenant screen.
+- City/area dropdowns still use **static** data (`constants/locations.ts`); the components are decoupled so swapping in a dynamic list is a one-file change. (The new nearby-search place autocomplete already uses the live Nominatim proxy via `/locations/search`.)
 - `pics` are stored as keys; orphaned objects from removed photos are not garbage-collected.
+- S3 is **optional at startup**: the server only logs a startup warning if `isS3Configured()` (which also treats `your_*` / `changeme` / `replace-me` placeholders as "not configured"). When S3 isn't configured, `getSignedDownloadUrl` is skipped and `pic_urls` come back as empty strings — the listing endpoints still work, photos just render as `EmptyState` placeholders.
 - No automated test suite yet.

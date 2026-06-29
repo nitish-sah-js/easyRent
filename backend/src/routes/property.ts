@@ -6,6 +6,7 @@ import {
   update,
   remove,
   search,
+  nearby,
   uploadImages,
   addRoom,
   getRooms,
@@ -31,6 +32,7 @@ import {
 const router = Router();
 
 router.get('/search', search);
+router.get('/nearby', authMiddleware, nearby);
 router.get('/:id', getProperty);
 
 router.post('/', authMiddleware, ownerOnly, propertyValidation, validate, create);

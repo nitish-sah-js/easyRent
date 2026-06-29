@@ -1,18 +1,35 @@
-import React, { useState, useEffect } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ActivityIndicator,
+  findNodeHandle,
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  UIManager,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { propertyService } from '../services/api';
+import { locationService, propertyService } from '../services/api';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useRoute } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import { ScreenContainer, Input, DropdownPicker, OptionGroup, Button, Thumbnail } from '../components';
-import { CITIES, AREAS, DISTRICTS } from '../constants/locations';
-
-const cityOptions = CITIES.map((c) => ({ label: c, value: c }));
-const areaOptions = AREAS.map((a) => ({ label: a, value: a }));
-const districtOptions = DISTRICTS.map((d) => ({ label: d, value: d }));
+import {
+  ScreenContainer,
+  Input,
+  OptionGroup,
+  Button,
+  Thumbnail,
+  PropertyLocationPicker,
+  PropertyCoordinates,
+  ReverseGeocodedAddress,
+  NominatimSearchBar,
+} from '../components';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
@@ -34,23 +51,35 @@ const maritalOptions = [
   { value: 'any', label: 'Any' },
 ];
 
+const getInitialCoordinates = (property: any): PropertyCoordinates | null => {
+  const latitude = Number(property?.latitude);
+  const longitude = Number(property?.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return { latitude, longitude };
+};
+
 export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
   const route = useRoute() as { params?: { property?: any } };
   const editingProperty = route.params?.property;
   const { colors, type: typo, spacing, radius } = useTheme();
   const toast = useToast();
 
+  const [title, setTitle] = useState(editingProperty?.title ?? '');
+  const [propertyDescription, setPropertyDescription] = useState(
+    typeof editingProperty?.description === 'string' ? editingProperty.description : ''
+  );
   const [type, setType] = useState<'room' | 'flat'>(editingProperty?.type ?? 'room');
-  const [landmark, setLandmark] = useState(editingProperty?.location?.landmark ?? '');
-  const [area, setArea] = useState(editingProperty?.location?.area ?? '');
-  const [city, setCity] = useState(editingProperty?.location?.city ?? '');
-  const [district, setDistrict] = useState(editingProperty?.location?.district ?? '');
+  const [address, setAddress] = useState(editingProperty?.address ?? editingProperty?.location?.landmark ?? '');
+  const [area, setArea] = useState(editingProperty?.area ?? editingProperty?.location?.area ?? '');
+  const [city, setCity] = useState(editingProperty?.city ?? editingProperty?.location?.city ?? '');
+  const [district, setDistrict] = useState(editingProperty?.district ?? editingProperty?.location?.district ?? '');
+  const [coordinates, setCoordinates] = useState<PropertyCoordinates | null>(getInitialCoordinates(editingProperty));
   const [photos, setPhotos] = useState<{ key: string; url: string }[]>(
     (editingProperty?.pics ?? []).map((key: string, i: number) => ({ key, url: editingProperty?.pic_urls?.[i] ?? key }))
   );
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
 
-  const [rentPrice, setRentPrice] = useState('');
+  const [rentPrice, setRentPrice] = useState(editingProperty?.rent ? String(editingProperty.rent) : '');
   const [genderPref, setGenderPref] = useState('any');
   const [householdPref, setHouseholdPref] = useState('any');
   const [maritalPref, setMaritalPref] = useState('any');
@@ -60,6 +89,45 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
   const [flatRooms, setFlatRooms] = useState('1');
   const [existingDetail, setExistingDetail] = useState<{ id: string; kind: 'room' | 'flat' } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [refillingAddress, setRefillingAddress] = useState(false);
+  const autoFilledOnce = useRef(false);
+
+  const scrollRef = useRef<ScrollView>(null);
+  const titleRef = useRef<TextInput>(null);
+  const descriptionRef = useRef<TextInput>(null);
+  const streetRef = useRef<TextInput>(null);
+  const areaRef = useRef<TextInput>(null);
+  const cityRef = useRef<TextInput>(null);
+  const districtRef = useRef<TextInput>(null);
+
+  const scrollFieldIntoView = (inputRef: React.RefObject<TextInput | null>) => {
+    const input = inputRef.current;
+    if (!input) return;
+    setTimeout(() => {
+      if (Platform.OS === 'web') {
+        (input as any)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      const scrollNode = scrollRef.current;
+      if (!scrollNode) return;
+      const inputHandle = findNodeHandle(input);
+      const scrollHandle = findNodeHandle(scrollNode);
+      if (inputHandle == null || scrollHandle == null) return;
+      try {
+        UIManager.measureLayout(
+          inputHandle,
+          scrollHandle,
+          () => {},
+          (_x, y) => {
+            scrollRef.current?.scrollTo({ y: Math.max(0, y - 140), animated: true });
+          }
+        );
+      } catch {
+        // refs not ready — ignore
+      }
+    }, 150);
+  };
 
   useEffect(() => {
     if (!editingProperty) return;
@@ -69,9 +137,20 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
   const loadDetails = async (propertyId: string) => {
     try {
       const data = await propertyService.getById(propertyId);
-      const detail = data.property?.description?.[0];
+      const property = data.property;
+      if (typeof property?.description === 'string') setPropertyDescription(property.description);
+      if (property?.title) setTitle(property.title);
+      if (property?.address) setAddress(property.address);
+      if (property?.area) setArea(property.area);
+      if (property?.city) setCity(property.city);
+      if (property?.district) setDistrict(property.district);
+      const nextCoordinates = getInitialCoordinates(property);
+      if (nextCoordinates) setCoordinates(nextCoordinates);
+
+      const details = property?.details ?? (Array.isArray(property?.description) ? property.description : []);
+      const detail = details?.[0];
       if (!detail) return;
-      setRentPrice(String(detail.rent_price ?? ''));
+      setRentPrice(String(property?.rent ?? detail.rent_price ?? ''));
       if (data.property.type === 'room') {
         setExistingDetail({ id: detail.id, kind: 'room' });
         setGenderPref(detail.expected_tenant?.gender ?? 'any');
@@ -135,9 +214,44 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
 
   const removePhoto = (key: string) => setPhotos((prev) => prev.filter((p) => p.key !== key));
 
+const handleAddressAutoFill = (nextAddress: ReverseGeocodedAddress) => {
+    if (autoFilledOnce.current) return;
+    autoFilledOnce.current = true;
+    setAddress((prev: string) => prev || nextAddress.street || '');
+    setArea((prev: string) => prev || nextAddress.area || '');
+    setCity((prev: string) => prev || nextAddress.city || '');
+    setDistrict((prev: string) => prev || nextAddress.district || '');
+  };
+
+  const refetchAddressFromMap = async () => {
+    if (!coordinates) {
+      toast.error('Pick a location on the map first.');
+      return;
+    }
+    try {
+      const payload = await locationService.reverse(coordinates.latitude, coordinates.longitude);
+      autoFilledOnce.current = true;
+      if (payload.address?.street) setAddress(payload.address.street);
+      if (payload.address?.area) setArea(payload.address.area);
+      if (payload.address?.city) setCity(payload.address.city);
+      if (payload.address?.district) setDistrict(payload.address.district);
+      toast.success('Address filled from map location.');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || 'Could not fetch address for this point.');
+    }
+  };
+
   const handleSubmit = async () => {
-    if (!landmark || !area || !city || !district) {
-      toast.error('Please fill in all location fields');
+    if (!title.trim() || !propertyDescription.trim()) {
+      toast.error('Please add a title and description');
+      return;
+    }
+if (!coordinates) {
+      toast.error('Please select the property location on the map');
+      return;
+    }
+    if (!city.trim()) {
+      toast.error('Please fill in the city for this location');
       return;
     }
     if (!rentPrice || parseFloat(rentPrice) <= 0) {
@@ -146,8 +260,18 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
     }
     setLoading(true);
     try {
+      const normalizedRent = parseFloat(rentPrice) || 0;
       const propertyPayload = {
-        location: { landmark, area, city, district },
+        title: title.trim(),
+        description: propertyDescription.trim(),
+        rent: normalizedRent,
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+        address: address.trim(),
+        area: area.trim(),
+        city: city.trim(),
+        district: district.trim(),
+        location: { landmark: address.trim(), area: area.trim(), city: city.trim(), district: district.trim() },
         type,
         pics: photos.map((p) => p.key),
         no_of_rooms: type === 'room' ? parseInt(numberOfRooms) || 1 : 0,
@@ -173,10 +297,33 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   return (
-    <ScreenContainer scroll>
+    <ScreenContainer scroll scrollRef={scrollRef}>
       <Text style={[typo.h1, { color: colors.text, marginBottom: spacing.lg }]}>
         {editingProperty ? 'Edit Property' : 'Add Property'}
       </Text>
+
+<Input
+        ref={titleRef}
+        label="Title"
+        value={title}
+        onChangeText={setTitle}
+        placeholder="e.g. Sunny room near Indiranagar metro"
+        returnKeyType="next"
+        onSubmitEditing={() => descriptionRef.current?.focus()}
+        onFocus={() => scrollFieldIntoView(titleRef)}
+      />
+      <Input
+        ref={descriptionRef}
+        label="Description"
+        value={propertyDescription}
+        onChangeText={setPropertyDescription}
+        placeholder="Describe the property, access, furnishing, and nearby landmarks"
+        multiline
+        numberOfLines={4}
+        textAlignVertical="top"
+        style={{ minHeight: 90 }}
+        onFocus={() => scrollFieldIntoView(descriptionRef)}
+      />
 
       <OptionGroup
         label="Property Type"
@@ -185,11 +332,94 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
         onChange={(v) => setType(v as 'room' | 'flat')}
       />
 
-      <Text style={[typo.h2, { color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm }]}>Location</Text>
-      <Input placeholder="Landmark" value={landmark} onChangeText={setLandmark} />
-      <DropdownPicker placeholder="Area" value={area} options={areaOptions} onChange={setArea} />
-      <DropdownPicker placeholder="City" value={city} options={cityOptions} onChange={setCity} />
-      <DropdownPicker placeholder="District" value={district} options={districtOptions} onChange={setDistrict} />
+<Text style={[typo.h2, { color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm }]}>Location</Text>
+
+      <View style={{ marginBottom: spacing.md }}>
+        <NominatimSearchBar
+          value={placeQuery}
+          onChangeText={setPlaceQuery}
+          onSelect={(place) => {
+            setCoordinates({ latitude: place.latitude, longitude: place.longitude });
+            setPlaceQuery(place.shortName);
+          }}
+          placeholder="Search a place to center the map"
+        />
+      </View>
+
+      <PropertyLocationPicker
+        coordinates={coordinates}
+        onCoordinatesChange={setCoordinates}
+        onAddressChange={handleAddressAutoFill}
+      />
+
+      <View style={styles.addressHeader}>
+        <Text style={[typo.title, { color: colors.text, flex: 1 }]}>Address</Text>
+        <Pressable
+          onPress={refetchAddressFromMap}
+          disabled={refillingAddress || !coordinates}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Refill address from map location"
+          style={({ pressed }) => [
+            styles.refillButton,
+            {
+              borderColor: colors.border,
+              borderRadius: radius.md,
+              backgroundColor: pressed ? colors.surfaceAlt : 'transparent',
+              opacity: refillingAddress || !coordinates ? 0.5 : 1,
+            },
+            Platform.OS === 'web' && ({ cursor: 'pointer' } as object),
+          ]}
+        >
+          {refillingAddress ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="navigate-outline" size={14} color={colors.primary} />
+          )}
+          <Text style={[styles.refillText, { color: colors.primary }]}>Use map location</Text>
+        </Pressable>
+      </View>
+
+      <Input
+        ref={streetRef}
+        label="Street"
+        placeholder="Street or building address"
+        value={address}
+        onChangeText={setAddress}
+        returnKeyType="next"
+        onSubmitEditing={() => areaRef.current?.focus()}
+        onFocus={() => scrollFieldIntoView(streetRef)}
+      />
+      <Input
+        ref={areaRef}
+        label="Area"
+        placeholder="Area or locality"
+        value={area}
+        onChangeText={setArea}
+        returnKeyType="next"
+        onSubmitEditing={() => cityRef.current?.focus()}
+        onFocus={() => scrollFieldIntoView(areaRef)}
+      />
+      <Input
+        ref={cityRef}
+        label="City"
+        placeholder="City"
+        value={city}
+        onChangeText={setCity}
+        returnKeyType="next"
+        onSubmitEditing={() => districtRef.current?.focus()}
+        onFocus={() => scrollFieldIntoView(cityRef)}
+      />
+      <Input
+        ref={districtRef}
+        label="State/District"
+        placeholder="State or district"
+        value={district}
+        onChangeText={setDistrict}
+        returnKeyType="done"
+        onSubmitEditing={() => Keyboard.dismiss()}
+        onFocus={() => scrollFieldIntoView(districtRef)}
+      />
 
       <Text style={[typo.h2, { color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm }]}>Photos</Text>
       <View style={styles.photoRow}>
@@ -266,4 +496,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addPhoto: { width: 90, height: 90, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  addressHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  refillButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  refillText: { fontSize: 12, fontWeight: '700' },
 });

@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 
 // Use your PC's LAN IP (not localhost) so a physical phone on the same Wi-Fi
 // can reach the backend. Update this if your machine's IP changes.
-export const API_URL = "http://192.168.1.6:5000"
+export const API_URL = "http://192.168.1.4:5000"
 
 // Registered by the AuthProvider so the interceptor can sign the user out
 // (clearing both storage and React state) when the server rejects the token.
@@ -123,6 +123,12 @@ export const propertyService = {
     const response = await api.post("/properties/upload", { images })
     return response.data // { urls: string[] }
   },
+  nearby: async (latitude: number, longitude: number, radius: number) => {
+    const response = await api.get("/properties/nearby", {
+      params: { latitude, longitude, radius },
+    })
+    return response.data
+  },
 }
 
 export const requestService = {
@@ -173,6 +179,17 @@ export const notificationService = {
   },
   markAllAsRead: async () => {
     const response = await api.put("/notifications/read-all")
+    return response.data
+  },
+}
+
+export const locationService = {
+  search: async (q: string, limit = 5) => {
+    const response = await api.get("/locations/search", { params: { q, limit } })
+    return response.data
+  },
+  reverse: async (latitude: number, longitude: number) => {
+    const response = await api.get("/locations/reverse", { params: { latitude, longitude } })
     return response.data
   },
 }

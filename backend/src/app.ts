@@ -3,7 +3,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { config } from './config';
 import { initDatabase } from './config/initDb';
-import { authRoutes, propertyRoutes, requestRoutes, recommendationRoutes, notificationRoutes } from './routes';
+import { authRoutes, propertyRoutes, requestRoutes, recommendationRoutes, notificationRoutes, locationRoutes } from './routes';
+import { isS3Configured } from './services/propertyService';
 
 const app = express();
 
@@ -21,6 +22,7 @@ app.use('/properties', propertyRoutes);
 app.use('/requests', requestRoutes);
 app.use('/recommendations', recommendationRoutes);
 app.use('/notifications', notificationRoutes);
+app.use('/locations', locationRoutes);
 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('Error:', err);
@@ -36,6 +38,11 @@ app.use((req, res) => {
 const startServer = async () => {
   try {
     await initDatabase();
+    if (!isS3Configured()) {
+      console.warn(
+        '[startup] S3 is not configured (or still has placeholder values). Property images will be returned as empty URLs until AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / S3_BUCKET / S3_REGION are set.'
+      );
+    }
     app.listen(config.port, () => {
       console.log(`Server running on port ${config.port}`);
     });

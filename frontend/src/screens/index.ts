@@ -9,3 +9,4 @@ export * from './ScheduleMeetingScreen';
 export * from './TenantRequestsScreen';
 export * from './NotificationsScreen';
 export * from './ProfileScreen';
+export * from './NearbySearchScreen';

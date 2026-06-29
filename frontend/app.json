@@ -5,9 +5,14 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "EasyRent uses your location to show the map and auto-fill your property address."
+      }
     },
     "android": {},
     "web": {},
@@ -16,6 +21,8 @@
         "projectId": "your-project-id"
       }
     },
-    "plugins": ["expo-asset"]
+    "plugins": [
+      "expo-asset"
+    ]
   }
 }

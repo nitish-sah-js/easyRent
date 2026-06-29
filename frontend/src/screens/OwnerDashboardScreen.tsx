@@ -59,10 +59,10 @@ export const OwnerDashboardScreen: React.FC<Props> = ({ navigation }) => {
       <Thumbnail uri={item.pic_urls?.[0]} height={150} style={{ marginBottom: spacing.md }} />
       <Badge label={item.type.toUpperCase()} />
       <Text style={[typo.title, { color: colors.text, marginTop: 8 }]}>
-        {item.location.area}, {item.location.city}
+        {item.title || `${item.location.area}, ${item.location.city}`}
       </Text>
       <Text style={[typo.bodySm, { color: colors.textMuted, marginTop: 2, marginBottom: spacing.md }]}>
-        {item.location.landmark}
+        {item.address || item.location.landmark}
       </Text>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <Button title="Edit" icon="create-outline" variant="outline" size="sm" onPress={() => navigation.navigate('EditProperty', { property: item })} />

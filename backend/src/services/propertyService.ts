@@ -4,13 +4,45 @@ import { uploadToS3, getSignedDownloadUrl } from '../config/s3';
 import { config } from '../config';
 import { generateId } from '../utils/helpers';
 
-const isS3Configured = (): boolean =>
-  Boolean(config.aws.bucket && config.aws.accessKeyId && config.aws.secretAccessKey);
+const propertySelectFields = `
+  *,
+  ST_Y(location_point::geometry) AS latitude,
+  ST_X(location_point::geometry) AS longitude
+`;
+
+const PLACEHOLDER_TOKENS = ['your_', 'changeme', 'change-me', 'replace-me', 'example'];
+
+const isPlaceholder = (value: string): boolean => {
+  const lower = value.toLowerCase();
+  return PLACEHOLDER_TOKENS.some((token) => lower.startsWith(token) || lower.includes(token));
+};
+
+export const isS3Configured = (): boolean => {
+  if (!config.aws.bucket || !config.aws.accessKeyId || !config.aws.secretAccessKey) return false;
+  if (isPlaceholder(config.aws.region)) return false;
+  if (isPlaceholder(config.aws.bucket)) return false;
+  if (isPlaceholder(config.aws.accessKeyId)) return false;
+  if (isPlaceholder(config.aws.secretAccessKey)) return false;
+  return true;
+};
 
 // `pics` stores object keys; turn them into time-limited signed URLs for the client.
 const signPics = async (pics?: string[]): Promise<string[]> => {
   if (!pics || pics.length === 0) return [];
-  return Promise.all(pics.map((key) => (key.startsWith('http') ? Promise.resolve(key) : getSignedDownloadUrl(key))));
+  if (!isS3Configured()) {
+    return pics.map((key) => (key.startsWith('http') ? key : ''));
+  }
+  return Promise.all(
+    pics.map(async (key) => {
+      if (key.startsWith('http')) return key;
+      try {
+        return await getSignedDownloadUrl(key);
+      } catch (err: any) {
+        console.error(`[propertyService] Failed to sign pic key "${key}":`, err?.message ?? err);
+        return '';
+      }
+    })
+  );
 };
 
 export const withPicUrls = async (row: any) => {
@@ -21,13 +53,82 @@ export const withPicUrls = async (row: any) => {
 export const withPicUrlsMany = async (rows: any[]) => Promise.all(rows.map(withPicUrls));
 
 export const createProperty = async (input: PropertyCreateInput & { pics?: string[] }) => {
-  const { owner_id, location, pics, type, no_of_rooms, no_of_flats } = input;
+  const {
+    owner_id,
+    title,
+    description,
+    rent,
+    latitude,
+    longitude,
+    address,
+    area,
+    city,
+    district,
+    location,
+    pics,
+    type,
+    no_of_rooms,
+    no_of_flats,
+  } = input;
+
+  const normalizedLocation = {
+    landmark: location?.landmark ?? address,
+    area: location?.area ?? area ?? '',
+    city: location?.city ?? city,
+    district: location?.district ?? district,
+  };
 
   const result = await pool.query(
-    `INSERT INTO properties (owner_id, location, pics, type, no_of_rooms, no_of_flats)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING *`,
-    [owner_id, JSON.stringify(location), pics || [], type, no_of_rooms, no_of_flats]
+    `INSERT INTO properties (
+       owner_id,
+       title,
+       description,
+       rent,
+       address,
+       area,
+       city,
+       district,
+       location_point,
+       location,
+       pics,
+       type,
+       no_of_rooms,
+       no_of_flats
+     )
+     VALUES (
+       $1,
+       $2,
+       $3,
+       $4,
+       $5,
+       $6,
+       $7,
+       $8,
+       ST_SetSRID(ST_MakePoint($9, $10), 4326)::geography,
+       $11,
+       $12,
+       $13,
+       $14,
+       $15
+     )
+     RETURNING ${propertySelectFields}`,
+    [
+      owner_id,
+      title,
+      description,
+      rent,
+      address,
+      area ?? normalizedLocation.area,
+      city,
+      district,
+      longitude,
+      latitude,
+      JSON.stringify(normalizedLocation),
+      pics || [],
+      type,
+      no_of_rooms,
+      no_of_flats,
+    ]
   );
 
   return result.rows[0];
@@ -35,31 +136,84 @@ export const createProperty = async (input: PropertyCreateInput & { pics?: strin
 
 export const getPropertiesByOwner = async (ownerId: string) => {
   const result = await pool.query(
-    'SELECT * FROM properties WHERE owner_id = $1 ORDER BY created_at DESC',
+    `SELECT ${propertySelectFields} FROM properties WHERE owner_id = $1 ORDER BY created_at DESC`,
     [ownerId]
   );
   return withPicUrlsMany(result.rows);
 };
 
 export const getPropertyById = async (id: string) => {
-  const result = await pool.query('SELECT * FROM properties WHERE id = $1', [id]);
+  const result = await pool.query(`SELECT ${propertySelectFields} FROM properties WHERE id = $1`, [id]);
   return result.rows[0] ? withPicUrls(result.rows[0]) : null;
 };
 
 export const updateProperty = async (id: string, ownerId: string, updates: Partial<PropertyCreateInput>) => {
-  const { location, pics, type, no_of_rooms, no_of_flats } = updates;
+  const {
+    title,
+    description,
+    rent,
+    latitude,
+    longitude,
+    address,
+    area,
+    city,
+    district,
+    location,
+    pics,
+    type,
+    no_of_rooms,
+    no_of_flats,
+  } = updates;
+
+  const normalizedLocation = location
+    ? {
+        landmark: location.landmark,
+        area: location.area,
+        city: location.city,
+        district: location.district,
+      }
+    : null;
 
   const result = await pool.query(
     `UPDATE properties SET
-       location = COALESCE($2, location),
-       pics = COALESCE($3, pics),
-       type = COALESCE($4, type),
-       no_of_rooms = COALESCE($5, no_of_rooms),
-       no_of_flats = COALESCE($6, no_of_flats),
+       title = COALESCE($2, title),
+       description = COALESCE($3, description),
+       rent = COALESCE($4, rent),
+       address = COALESCE($5, address),
+       area = COALESCE($6, area),
+       city = COALESCE($7, city),
+       district = COALESCE($8, district),
+       location_point = CASE
+         WHEN $9::double precision IS NOT NULL AND $10::double precision IS NOT NULL
+         THEN ST_SetSRID(ST_MakePoint($10::double precision, $9::double precision), 4326)::geography
+         ELSE location_point
+       END,
+       location = COALESCE($11, location),
+       pics = COALESCE($12, pics),
+       type = COALESCE($13, type),
+       no_of_rooms = COALESCE($14, no_of_rooms),
+       no_of_flats = COALESCE($15, no_of_flats),
        updated_at = CURRENT_TIMESTAMP
-     WHERE id = $1 AND owner_id = $7
-     RETURNING *`,
-    [id, location ? JSON.stringify(location) : null, pics, type, no_of_rooms, no_of_flats, ownerId]
+     WHERE id = $1 AND owner_id = $16
+     RETURNING ${propertySelectFields}`,
+    [
+      id,
+      title ?? null,
+      description ?? null,
+      rent ?? null,
+      address ?? null,
+      area ?? null,
+      city ?? null,
+      district ?? null,
+      latitude ?? null,
+      longitude ?? null,
+      normalizedLocation ? JSON.stringify(normalizedLocation) : null,
+      pics ?? null,
+      type ?? null,
+      no_of_rooms ?? null,
+      no_of_flats ?? null,
+      ownerId,
+    ]
   );
 
   return result.rows[0] || null;
@@ -104,7 +258,7 @@ export const searchProperties = async (filters: {
   maritalStatus?: string;
   occupation?: string;
 }) => {
-  let query = 'SELECT p.*';
+  let query = 'SELECT p.*, ST_Y(p.location_point::geometry) AS latitude, ST_X(p.location_point::geometry) AS longitude';
   const params: any[] = [];
   let paramIndex = 1;
 
@@ -165,7 +319,6 @@ export const searchProperties = async (filters: {
     if (filters.maxRoommates) {
       query += ` AND r.expected_tenant->>'max_roommates' >= $${paramIndex}`;
       params.push(filters.maxRoommates);
-      paramIndex++;
     }
   } else if (filters.type === 'flat') {
     if (filters.minRent) {
@@ -181,12 +334,30 @@ export const searchProperties = async (filters: {
     if (filters.minRooms) {
       query += ` AND f.no_of_rooms >= $${paramIndex}`;
       params.push(filters.minRooms);
-      paramIndex++;
     }
   }
 
   query += ' GROUP BY p.id ORDER BY p.created_at DESC';
 
   const result = await pool.query(query, params);
+  return withPicUrlsMany(result.rows);
+};
+
+export const getNearbyProperties = async (latitude: number, longitude: number, radius: number) => {
+  const result = await pool.query(
+    `SELECT ${propertySelectFields},
+        ST_Distance(
+          location_point,
+          ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+        ) AS distance
+     FROM properties
+     WHERE ST_DWithin(
+       location_point,
+       ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
+       $3
+     )
+     ORDER BY distance ASC`,
+    [longitude, latitude, radius]
+  );
   return withPicUrlsMany(result.rows);
 };

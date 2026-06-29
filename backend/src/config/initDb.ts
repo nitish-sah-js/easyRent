@@ -1,6 +1,10 @@
 import { pool } from './database';
 
 export const initDatabase = async (): Promise<void> => {
+  const createPostgisExtension = `
+    CREATE EXTENSION IF NOT EXISTS postgis;
+  `;
+
   const createUsersTable = `
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -17,6 +21,14 @@ export const initDatabase = async (): Promise<void> => {
     CREATE TABLE IF NOT EXISTS properties (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title VARCHAR(255) DEFAULT '',
+      description TEXT DEFAULT '',
+      rent DECIMAL(10, 2) DEFAULT 0,
+      address TEXT DEFAULT '',
+      area VARCHAR(100) DEFAULT '',
+      city VARCHAR(100) DEFAULT '',
+      district VARCHAR(100) DEFAULT '',
+      location_point GEOGRAPHY(Point, 4326),
       location JSONB NOT NULL,
       pics TEXT[] DEFAULT '{}',
       type VARCHAR(20) NOT NULL CHECK (type IN ('room', 'flat')),
@@ -27,6 +39,23 @@ export const initDatabase = async (): Promise<void> => {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
+  `;
+
+  const migrateProperties = `
+    ALTER TABLE properties
+      ADD COLUMN IF NOT EXISTS title VARCHAR(255) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS rent DECIMAL(10, 2) DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS address TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS area VARCHAR(100) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS city VARCHAR(100) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS district VARCHAR(100) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS location_point GEOGRAPHY(Point, 4326);
+  `;
+
+  const createPropertyLocationIndex = `
+    CREATE INDEX IF NOT EXISTS idx_properties_location_point
+      ON properties USING GIST (location_point);
   `;
 
   const createRoomsTable = `
@@ -111,8 +140,11 @@ export const initDatabase = async (): Promise<void> => {
   `;
 
   try {
+    await pool.query(createPostgisExtension);
     await pool.query(createUsersTable);
     await pool.query(createPropertiesTable);
+    await pool.query(migrateProperties);
+    await pool.query(createPropertyLocationIndex);
     await pool.query(createRoomsTable);
     await pool.query(createFlatsTable);
     await pool.query(createUserPreferencesTable);

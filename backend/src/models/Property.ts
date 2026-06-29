@@ -10,6 +10,15 @@ export interface PropertyLocation {
 export interface Property {
   id: string;
   owner_id: string;
+  title: string;
+  description: string;
+  rent: number;
+  address: string;
+  area: string;
+  city: string;
+  district: string;
+  latitude: number | null;
+  longitude: number | null;
   location: PropertyLocation;
   pics: string[];
   type: PropertyType;
@@ -23,7 +32,16 @@ export interface Property {
 
 export interface PropertyCreateInput {
   owner_id: string;
-  location: PropertyLocation;
+  title: string;
+  description: string;
+  rent: number;
+  latitude: number;
+  longitude: number;
+  address: string;
+  area: string;
+  city: string;
+  district: string;
+  location?: PropertyLocation;
   pics: string[];
   type: PropertyType;
   no_of_rooms: number;

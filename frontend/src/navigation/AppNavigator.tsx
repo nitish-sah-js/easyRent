@@ -16,6 +16,7 @@ import {
   TenantRequestsScreen,
   NotificationsScreen,
   ProfileScreen,
+  NearbySearchScreen,
 } from '../screens';
 import { AuthStackParamList, RootStackParamList } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -101,6 +102,7 @@ const MainNavigator = () => {
         <>
           <MainStack.Screen name="TenantMain" component={TenantTabs} options={{ headerShown: false }} />
           <MainStack.Screen name="PropertyDetail" component={PropertyDetailScreen} options={{ title: 'Property Details' }} />
+          <MainStack.Screen name="NearbySearch" component={NearbySearchScreen} options={{ title: 'Nearby Search' }} />
         </>
       )}
     </MainStack.Navigator>

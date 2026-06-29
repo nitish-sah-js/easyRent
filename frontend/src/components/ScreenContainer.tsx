@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, ViewStyle } from 'react-native';
+import React from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, ViewStyle } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 
 type Props = {
@@ -9,6 +9,7 @@ type Props = {
   padded?: boolean;
   maxWidth?: number;
   style?: ViewStyle;
+  scrollRef?: React.Ref<ScrollView>;
 };
 
 export const ScreenContainer: React.FC<Props> = ({
@@ -18,28 +19,11 @@ export const ScreenContainer: React.FC<Props> = ({
   padded = true,
   maxWidth = 720,
   style,
+  scrollRef,
 }) => {
   const { colors, spacing } = useTheme();
   const pad = padded ? spacing.xl : 0;
   const inner: ViewStyle = { width: '100%', maxWidth, alignSelf: 'center' };
-  const scrollRef = useRef<ScrollView>(null);
-
-  useEffect(() => {
-    if (!scroll) return;
-    const show = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      () => {
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
-      }
-    );
-    const hide = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        scrollRef.current?.scrollTo({ y: 0, animated: false });
-      }
-    );
-    return () => { show.remove(); hide.remove(); };
-  }, [scroll]);
 
   if (scroll) {
     return (
