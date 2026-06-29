@@ -1,6 +1,24 @@
 import { pool } from '../config/database';
 import { PropertyCreateInput, PropertyType } from '../models';
-import { uploadToS3 } from '../config/s3';
+import { uploadToS3, getSignedDownloadUrl } from '../config/s3';
+import { config } from '../config';
+import { generateId } from '../utils/helpers';
+
+const isS3Configured = (): boolean =>
+  Boolean(config.aws.bucket && config.aws.accessKeyId && config.aws.secretAccessKey);
+
+// `pics` stores object keys; turn them into time-limited signed URLs for the client.
+const signPics = async (pics?: string[]): Promise<string[]> => {
+  if (!pics || pics.length === 0) return [];
+  return Promise.all(pics.map((key) => (key.startsWith('http') ? Promise.resolve(key) : getSignedDownloadUrl(key))));
+};
+
+export const withPicUrls = async (row: any) => {
+  if (!row) return row;
+  return { ...row, pic_urls: await signPics(row.pics) };
+};
+
+export const withPicUrlsMany = async (rows: any[]) => Promise.all(rows.map(withPicUrls));
 
 export const createProperty = async (input: PropertyCreateInput & { pics?: string[] }) => {
   const { owner_id, location, pics, type, no_of_rooms, no_of_flats } = input;
@@ -20,15 +38,15 @@ export const getPropertiesByOwner = async (ownerId: string) => {
     'SELECT * FROM properties WHERE owner_id = $1 ORDER BY created_at DESC',
     [ownerId]
   );
-  return result.rows;
+  return withPicUrlsMany(result.rows);
 };
 
 export const getPropertyById = async (id: string) => {
   const result = await pool.query('SELECT * FROM properties WHERE id = $1', [id]);
-  return result.rows[0] || null;
+  return result.rows[0] ? withPicUrls(result.rows[0]) : null;
 };
 
-export const updateProperty = async (id: string, updates: Partial<PropertyCreateInput>) => {
+export const updateProperty = async (id: string, ownerId: string, updates: Partial<PropertyCreateInput>) => {
   const { location, pics, type, no_of_rooms, no_of_flats } = updates;
 
   const result = await pool.query(
@@ -39,21 +57,44 @@ export const updateProperty = async (id: string, updates: Partial<PropertyCreate
        no_of_rooms = COALESCE($5, no_of_rooms),
        no_of_flats = COALESCE($6, no_of_flats),
        updated_at = CURRENT_TIMESTAMP
-     WHERE id = $1
+     WHERE id = $1 AND owner_id = $7
      RETURNING *`,
-    [id, location ? JSON.stringify(location) : null, pics, type, no_of_rooms, no_of_flats]
+    [id, location ? JSON.stringify(location) : null, pics, type, no_of_rooms, no_of_flats, ownerId]
   );
 
-  return result.rows[0];
+  return result.rows[0] || null;
 };
 
-export const deleteProperty = async (id: string) => {
-  await pool.query('DELETE FROM properties WHERE id = $1', [id]);
+export const deleteProperty = async (id: string, ownerId: string): Promise<boolean> => {
+  const result = await pool.query('DELETE FROM properties WHERE id = $1 AND owner_id = $2', [id, ownerId]);
+  return (result.rowCount ?? 0) > 0;
+};
+
+export const uploadPropertyImages = async (
+  images: { data: string; mimeType: string }[]
+): Promise<string[]> => {
+  if (!isS3Configured()) {
+    throw new Error('Image storage is not configured. Set the AWS S3 environment variables.');
+  }
+
+  const keys: string[] = [];
+
+  for (const image of images) {
+    const base64 = image.data.replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(base64, 'base64');
+    const extension = (image.mimeType.split('/')[1] || 'jpg').toLowerCase();
+    const key = `properties/${generateId()}.${extension}`;
+    await uploadToS3(buffer, key, image.mimeType);
+    keys.push(key);
+  }
+
+  return keys;
 };
 
 export const searchProperties = async (filters: {
   city?: string;
   area?: string;
+  district?: string;
   type?: PropertyType;
   minRent?: number;
   maxRent?: number;
@@ -63,14 +104,16 @@ export const searchProperties = async (filters: {
   maritalStatus?: string;
   occupation?: string;
 }) => {
-  let query = 'SELECT p.* FROM properties p';
+  let query = 'SELECT p.*';
   const params: any[] = [];
   let paramIndex = 1;
 
   if (filters.type === 'room') {
-    query += ' LEFT JOIN rooms r ON p.id = r.property_id';
+    query += ', MIN(r.rent_price) AS rent_price FROM properties p LEFT JOIN rooms r ON p.id = r.property_id';
   } else if (filters.type === 'flat') {
-    query += ' LEFT JOIN flats f ON p.id = f.property_id';
+    query += ', MIN(f.rent_price) AS rent_price FROM properties p LEFT JOIN flats f ON p.id = f.property_id';
+  } else {
+    query += ' FROM properties p';
   }
 
   query += ' WHERE 1=1';
@@ -84,6 +127,12 @@ export const searchProperties = async (filters: {
   if (filters.area) {
     query += ` AND p.location->>'area' ILIKE $${paramIndex}`;
     params.push(`%${filters.area}%`);
+    paramIndex++;
+  }
+
+  if (filters.district) {
+    query += ` AND p.location->>'district' ILIKE $${paramIndex}`;
+    params.push(`%${filters.district}%`);
     paramIndex++;
   }
 
@@ -129,10 +178,15 @@ export const searchProperties = async (filters: {
       params.push(filters.maxRent);
       paramIndex++;
     }
+    if (filters.minRooms) {
+      query += ` AND f.no_of_rooms >= $${paramIndex}`;
+      params.push(filters.minRooms);
+      paramIndex++;
+    }
   }
 
   query += ' GROUP BY p.id ORDER BY p.created_at DESC';
 
   const result = await pool.query(query, params);
-  return result.rows;
+  return withPicUrlsMany(result.rows);
 };

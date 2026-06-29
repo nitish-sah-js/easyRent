@@ -1,5 +1,5 @@
-export * from './authController';
-export * from './propertyController';
-export * from './requestController';
-export * from './recommendationController';
-export * from './notificationController';
+export * as authController from './authController';
+export * as propertyController from './propertyController';
+export * as requestController from './requestController';
+export * as recommendationController from './recommendationController';
+export * as notificationController from './notificationController';

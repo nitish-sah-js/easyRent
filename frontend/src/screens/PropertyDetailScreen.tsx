@@ -1,17 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { propertyService, requestService } from '../services/api';
-import { Property, Room, Flat } from '../types';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RouteProp } from '@react-navigation/native';
+import { Property, Room, Flat, RootStackParamList } from '../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { ScreenContainer, Button, Card, Badge, Thumbnail } from '../components';
 
-type Props = {
-  navigation: NativeStackNavigationProp<any>;
-  route: RouteProp<{ params: { id: string } }, 'params'>;
-};
+type Props = NativeStackScreenProps<RootStackParamList, 'PropertyDetail'>;
 
 export const PropertyDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { id } = route.params;
+  const { colors, type: typo, spacing } = useTheme();
+  const toast = useToast();
   const [property, setProperty] = useState<Property | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -24,7 +25,7 @@ export const PropertyDetailScreen: React.FC<Props> = ({ navigation, route }) => 
       const data = await propertyService.getById(id);
       setProperty(data.property);
     } catch (error: any) {
-      Alert.alert('Error', 'Failed to load property');
+      toast.error('Failed to load property');
       navigation.goBack();
     } finally {
       setLoading(false);
@@ -34,87 +35,87 @@ export const PropertyDetailScreen: React.FC<Props> = ({ navigation, route }) => 
   const handleRequest = async () => {
     try {
       await requestService.create(id);
-      Alert.alert('Success', 'Request sent! The owner will contact you soon.');
+      toast.success('Request sent! The owner will contact you soon.');
     } catch (error: any) {
-      Alert.alert('Request Failed', error.response?.data?.error || 'Something went wrong');
+      toast.error(error.response?.data?.error || 'Request failed');
     }
   };
 
-  if (loading) {
-    return <View style={styles.container}><Text>Loading...</Text></View>;
-  }
-
-  if (!property) {
-    return <View style={styles.container}><Text>Property not found</Text></View>;
-  }
-
-  const description = property.description as Room[] | Flat[] | undefined;
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.type}>{property.type.toUpperCase()}</Text>
-      <Text style={styles.location}>{property.location.area}, {property.location.city}</Text>
-      <Text style={styles.address}>{property.location.landmark}, {property.location.district}</Text>
-
-      {description && Array.isArray(description) && description.length > 0 && (
-        <View style={styles.priceSection}>
-          <Text style={styles.priceLabel}>
-            {property.type === 'room' ? 'Rent per month' : 'Rent per month'}
-          </Text>
-          <Text style={styles.price}>
-            ${(description[0] as any).rent_price}
-          </Text>
-        </View>
-      )}
-
-      {property.type === 'room' && description && (
-        <View style={styles.detailsSection}>
-          <Text style={styles.sectionTitle}>Room Details</Text>
-          {(description as Room[]).map((room, index) => (
-            <View key={room.id || index} style={styles.detailCard}>
-              <Text>Size: {room.size}</Text>
-              <Text>Rent: ${room.rent_price}</Text>
-              <Text>Gender: {room.expected_tenant.gender}</Text>
-              <Text>Status: {room.expected_tenant.marital_status}</Text>
-              <Text>Occupation: {room.expected_tenant.occupation}</Text>
-              <Text>Max Roommates: {room.expected_tenant.max_roommates}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {property.type === 'flat' && description && (
-        <View style={styles.detailsSection}>
-          <Text style={styles.sectionTitle}>Flat Details</Text>
-          {(description as Flat[]).map((flat, index) => (
-            <View key={flat.id || index} style={styles.detailCard}>
-              <Text>Rooms: {flat.no_of_rooms}</Text>
-              <Text>Bathrooms: {flat.bathrooms}</Text>
-              <Text>Kitchens: {flat.kitchens}</Text>
-              <Text>Rent: ${flat.rent_price}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      <TouchableOpacity style={styles.requestButton} onPress={handleRequest}>
-        <Text style={styles.requestButtonText}>Request to Rent</Text>
-      </TouchableOpacity>
+  const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
+      <Text style={[typo.bodySm, { color: colors.textMuted }]}>{label}</Text>
+      <Text style={[typo.bodySm, { color: colors.text, fontWeight: '600' }]}>{value}</Text>
     </View>
   );
-};
 
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: '#fff' },
-  type: { color: '#2196F3', fontWeight: 'bold', fontSize: 14 },
-  location: { fontSize: 24, fontWeight: 'bold', marginTop: 5 },
-  address: { color: '#666', marginTop: 5 },
-  priceSection: { marginTop: 20, padding: 15, backgroundColor: '#f5f5f5', borderRadius: 8 },
-  priceLabel: { fontSize: 14, color: '#666' },
-  price: { fontSize: 28, fontWeight: 'bold', color: '#2196F3' },
-  detailsSection: { marginTop: 20 },
-  sectionTitle: { fontSize: 18, fontWeight: '600', marginBottom: 10 },
-  detailCard: { padding: 15, backgroundColor: '#f5f5f5', borderRadius: 8, marginBottom: 10 },
-  requestButton: { backgroundColor: '#2196F3', padding: 15, borderRadius: 8, alignItems: 'center', marginTop: 20 },
-  requestButtonText: { color: '#fff', fontSize: 18, fontWeight: '600' },
-});
+  if (loading) {
+    return (
+      <ScreenContainer center>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </ScreenContainer>
+    );
+  }
+  if (!property) return null;
+
+  const description = property.description as Room[] | Flat[] | undefined;
+  const hasDetails = description && Array.isArray(description) && description.length > 0;
+
+  return (
+    <ScreenContainer scroll>
+      <Badge label={property.type.toUpperCase()} />
+      <Text style={[typo.h1, { color: colors.text, marginTop: spacing.sm }]}>
+        {property.location.area}, {property.location.city}
+      </Text>
+      <Text style={[typo.body, { color: colors.textMuted, marginTop: 2 }]}>
+        {property.location.landmark}, {property.location.district}
+      </Text>
+
+      {property.pic_urls && property.pic_urls.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: spacing.lg }}>
+          {property.pic_urls.map((uri, i) => (
+            <Thumbnail key={i} uri={uri} width={240} height={160} rounded={14} style={{ marginRight: spacing.md }} />
+          ))}
+        </ScrollView>
+      )}
+
+      {hasDetails && (
+        <Card padded style={{ marginTop: spacing.lg }}>
+          <Text style={[typo.bodySm, { color: colors.textMuted }]}>Rent per month</Text>
+          <Text style={[typo.display, { color: colors.primary }]}>${(description![0] as any).rent_price}</Text>
+        </Card>
+      )}
+
+      {property.type === 'room' && hasDetails && (
+        <View style={{ marginTop: spacing.lg }}>
+          <Text style={[typo.h2, { color: colors.text, marginBottom: spacing.sm }]}>Room Details</Text>
+          {(description as Room[]).map((room, index) => (
+            <Card key={room.id || index}>
+              <Row label="Rent" value={`$${room.rent_price}`} />
+              <Row label="Gender preference" value={room.expected_tenant.gender} />
+              <Row label="Household preference" value={room.expected_tenant.household} />
+              <Row label="Marital preference" value={room.expected_tenant.marital_status} />
+              <Row label="Max roommates" value={room.expected_tenant.max_roommates} />
+            </Card>
+          ))}
+        </View>
+      )}
+
+      {property.type === 'flat' && hasDetails && (
+        <View style={{ marginTop: spacing.lg }}>
+          <Text style={[typo.h2, { color: colors.text, marginBottom: spacing.sm }]}>Flat Details</Text>
+          {(description as Flat[]).map((flat, index) => (
+            <Card key={flat.id || index}>
+              <Row label="Rooms" value={flat.no_of_rooms} />
+              <Row label="Rent" value={`$${flat.rent_price}`} />
+              <Row label="Max people" value={flat.tenant_expectations.max_flatmates} />
+              <Row label="Household preference" value={flat.tenant_expectations.type} />
+              <Row label="Marital preference" value={flat.tenant_expectations.marital_status} />
+            </Card>
+          ))}
+        </View>
+      )}
+
+      <Button title="Request to Rent" icon="paper-plane" onPress={handleRequest} fullWidth style={{ marginTop: spacing.lg }} />
+    </ScreenContainer>
+  );
+};

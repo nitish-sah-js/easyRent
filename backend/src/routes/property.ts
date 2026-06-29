@@ -6,6 +6,7 @@ import {
   update,
   remove,
   search,
+  uploadImages,
   addRoom,
   getRooms,
   updateRoomById,
@@ -15,7 +16,17 @@ import {
   updateFlatById,
   deleteFlatById,
 } from '../controllers/propertyController';
-import { authMiddleware, ownerOnly, propertyValidation, roomValidation, flatValidation, validate } from '../middleware';
+import {
+  authMiddleware,
+  ownerOnly,
+  propertyValidation,
+  propertyUpdateValidation,
+  roomValidation,
+  roomUpdateValidation,
+  flatValidation,
+  flatUpdateValidation,
+  validate,
+} from '../middleware';
 
 const router = Router();
 
@@ -23,18 +34,19 @@ router.get('/search', search);
 router.get('/:id', getProperty);
 
 router.post('/', authMiddleware, ownerOnly, propertyValidation, validate, create);
+router.post('/upload', authMiddleware, ownerOnly, uploadImages);
 router.get('/owner/list', authMiddleware, ownerOnly, getOwnerProperties);
-router.put('/:id', authMiddleware, ownerOnly, update);
+router.put('/:id', authMiddleware, ownerOnly, propertyUpdateValidation, validate, update);
 router.delete('/:id', authMiddleware, ownerOnly, remove);
 
 router.post('/rooms', authMiddleware, ownerOnly, roomValidation, validate, addRoom);
 router.get('/rooms/:propertyId', authMiddleware, getRooms);
-router.put('/rooms/:id', authMiddleware, ownerOnly, updateRoomById);
+router.put('/rooms/:id', authMiddleware, ownerOnly, roomUpdateValidation, validate, updateRoomById);
 router.delete('/rooms/:id', authMiddleware, ownerOnly, deleteRoomById);
 
 router.post('/flats', authMiddleware, ownerOnly, flatValidation, validate, addFlat);
 router.get('/flats/:propertyId', authMiddleware, getFlats);
-router.put('/flats/:id', authMiddleware, ownerOnly, updateFlatById);
+router.put('/flats/:id', authMiddleware, ownerOnly, flatUpdateValidation, validate, updateFlatById);
 router.delete('/flats/:id', authMiddleware, ownerOnly, deleteFlatById);
 
 export default router;

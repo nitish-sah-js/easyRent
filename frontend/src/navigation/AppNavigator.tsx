@@ -1,9 +1,8 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useState, useEffect } from 'react';
+import { View, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 import {
   LoginScreen,
@@ -18,108 +17,109 @@ import {
   NotificationsScreen,
   ProfileScreen,
 } from '../screens';
+import { AuthStackParamList, RootStackParamList } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
-const Stack = createNativeStackNavigator();
+const AuthStackNav = createNativeStackNavigator<AuthStackParamList>();
+const MainStack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
 
+const tabIcon = (routeName: string): keyof typeof Ionicons.glyphMap => {
+  switch (routeName) {
+    case 'Search':
+      return 'search';
+    case 'Dashboard':
+      return 'home';
+    case 'Requests':
+      return 'file-tray-full';
+    case 'Notifications':
+      return 'notifications';
+    case 'Profile':
+      return 'person';
+    default:
+      return 'ellipse';
+  }
+};
+
+const useTabScreenOptions = () => {
+  const { colors } = useTheme();
+  return ({ route }: { route: { name: string } }) => ({
+    tabBarActiveTintColor: colors.primary,
+    tabBarInactiveTintColor: colors.textSubtle,
+    tabBarIcon: ({ color, size }: { color: string; size: number }) => (
+      <Ionicons name={tabIcon(route.name)} size={size} color={color} />
+    ),
+  });
+};
+
 const AuthStack = () => (
-  <Stack.Navigator screenOptions={{ headerShown: false }}>
-    <Stack.Screen name="Login" component={LoginScreen} />
-    <Stack.Screen name="Register" component={RegisterScreen} />
-  </Stack.Navigator>
+  <AuthStackNav.Navigator screenOptions={{ headerShown: false }}>
+    <AuthStackNav.Screen name="Login" component={LoginScreen} />
+    <AuthStackNav.Screen name="Register" component={RegisterScreen} />
+  </AuthStackNav.Navigator>
 );
 
-const TenantTabs = () => (
-  <Tab.Navigator>
-    <Tab.Screen name="Search" component={TenantSearchScreen} />
-    <Tab.Screen name="Requests" component={TenantRequestsScreen} />
-    <Tab.Screen name="Notifications" component={NotificationsScreen} />
-    <Tab.Screen name="Profile" component={ProfileScreen} />
-  </Tab.Navigator>
-);
+const TenantTabs = () => {
+  const screenOptions = useTabScreenOptions();
+  return (
+    <Tab.Navigator screenOptions={screenOptions}>
+      <Tab.Screen name="Search" component={TenantSearchScreen} />
+      <Tab.Screen name="Requests" component={TenantRequestsScreen} />
+      <Tab.Screen name="Notifications" component={NotificationsScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
+    </Tab.Navigator>
+  );
+};
 
-const OwnerTabs = () => (
-  <Tab.Navigator>
-    <Tab.Screen name="Dashboard" component={OwnerDashboardScreen} />
-    <Tab.Screen name="Requests" component={OwnerRequestsScreen} />
-    <Tab.Screen name="Notifications" component={NotificationsScreen} />
-    <Tab.Screen name="Profile" component={ProfileScreen} />
-  </Tab.Navigator>
-);
+const OwnerTabs = () => {
+  const screenOptions = useTabScreenOptions();
+  return (
+    <Tab.Navigator screenOptions={screenOptions}>
+      <Tab.Screen name="Dashboard" component={OwnerDashboardScreen} />
+      <Tab.Screen name="Requests" component={OwnerRequestsScreen} />
+      <Tab.Screen name="Notifications" component={NotificationsScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
+    </Tab.Navigator>
+  );
+};
 
 const MainNavigator = () => {
-  const [user, setUser] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    checkUser();
-  }, []);
-
-  const checkUser = async () => {
-    try {
-      const userStr = await AsyncStorage.getItem('user');
-      if (userStr) {
-        setUser(JSON.parse(userStr));
-      }
-    } catch (error) {
-      console.error('Error checking user:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return <Text>Loading...</Text>;
-  }
+  const { user } = useAuth();
 
   return (
-    <Stack.Navigator>
+    <MainStack.Navigator>
       {user?.role === 'owner' ? (
         <>
-          <Stack.Screen name="OwnerMain" component={OwnerTabs} options={{ headerShown: false }} />
-          <Stack.Screen name="AddProperty" component={AddPropertyScreen} options={{ title: 'Add Property' }} />
-          <Stack.Screen name="PropertyDetail" component={PropertyDetailScreen} options={{ title: 'Property Details' }} />
-          <Stack.Screen name="ScheduleMeeting" component={ScheduleMeetingScreen} options={{ title: 'Schedule Meeting' }} />
+          <MainStack.Screen name="OwnerMain" component={OwnerTabs} options={{ headerShown: false }} />
+          <MainStack.Screen name="AddProperty" component={AddPropertyScreen} options={{ title: 'Add Property' }} />
+          <MainStack.Screen name="EditProperty" component={AddPropertyScreen} options={{ title: 'Edit Property' }} />
+          <MainStack.Screen name="PropertyDetail" component={PropertyDetailScreen} options={{ title: 'Property Details' }} />
+          <MainStack.Screen name="ScheduleMeeting" component={ScheduleMeetingScreen} options={{ title: 'Schedule Meeting' }} />
         </>
       ) : (
         <>
-          <Stack.Screen name="TenantMain" component={TenantTabs} options={{ headerShown: false }} />
-          <Stack.Screen name="PropertyDetail" component={PropertyDetailScreen} options={{ title: 'Property Details' }} />
+          <MainStack.Screen name="TenantMain" component={TenantTabs} options={{ headerShown: false }} />
+          <MainStack.Screen name="PropertyDetail" component={PropertyDetailScreen} options={{ title: 'Property Details' }} />
         </>
       )}
-    </Stack.Navigator>
+    </MainStack.Navigator>
   );
 };
 
 export const AppNavigator = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const { token, loading } = useAuth();
+  const { colors } = useTheme();
 
-  useEffect(() => {
-    checkAuth();
-  }, []);
-
-  const checkAuth = async () => {
-    try {
-      const token = await AsyncStorage.getItem('token');
-      setIsAuthenticated(!!token);
-    } catch (error) {
-      setIsAuthenticated(false);
-    }
-  };
-
-  if (isAuthenticated === null) {
-    return <Text>Loading...</Text>;
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.appBg }}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
   }
 
-  return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
-      {isAuthenticated ? (
-        <Stack.Screen name="Main" component={MainNavigator} />
-      ) : (
-        <Stack.Screen name="Auth" component={AuthStack} />
-      )}
-    </Stack.Navigator>
-  );
+  return token ? <MainNavigator /> : <AuthStack />;
 };
 
 export default AppNavigator;

@@ -1,6 +1,7 @@
 import { pool } from '../config/database';
 import { RentalRequestCreateInput, RequestStatus } from '../models';
 import { sendEmail } from '../config/email';
+import { withPicUrlsMany } from './propertyService';
 
 export const createRequest = async (input: RentalRequestCreateInput) => {
   const { property_id, tenant_id } = input;
@@ -48,7 +49,7 @@ export const createRequest = async (input: RentalRequestCreateInput) => {
 
 export const getRequestsByOwner = async (ownerId: string) => {
   const result = await pool.query(
-    `SELECT rr.*, p.location, p.type, u.name as tenant_name, u.email as tenant_email
+    `SELECT rr.*, p.location, p.type, p.pics, u.name as tenant_name, u.email as tenant_email
      FROM rental_requests rr
      JOIN properties p ON rr.property_id = p.id
      JOIN users u ON rr.tenant_id = u.id
@@ -56,37 +57,47 @@ export const getRequestsByOwner = async (ownerId: string) => {
      ORDER BY rr.created_at DESC`,
     [ownerId]
   );
-  return result.rows;
+  return withPicUrlsMany(result.rows);
 };
 
 export const getRequestsByTenant = async (tenantId: string) => {
   const result = await pool.query(
-    `SELECT rr.*, p.location, p.type
+    `SELECT rr.*, p.location, p.type, p.pics
      FROM rental_requests rr
      JOIN properties p ON rr.property_id = p.id
      WHERE rr.tenant_id = $1
      ORDER BY rr.created_at DESC`,
     [tenantId]
   );
-  return result.rows;
+  return withPicUrlsMany(result.rows);
 };
 
-export const updateRequestStatus = async (requestId: string, status: RequestStatus, meetingTime?: Date) => {
+export const updateRequestStatus = async (
+  requestId: string,
+  ownerId: string,
+  status: RequestStatus,
+  meetingTime?: Date
+) => {
   const result = await pool.query(
     `UPDATE rental_requests SET
        status = $2,
        meeting_time = COALESCE($3, meeting_time),
        updated_at = CURRENT_TIMESTAMP
      WHERE id = $1
+       AND property_id IN (SELECT id FROM properties WHERE owner_id = $4)
      RETURNING *`,
-    [requestId, status, meetingTime]
+    [requestId, status, meetingTime, ownerId]
   );
 
   const request = result.rows[0];
+  if (!request) {
+    return null;
+  }
+
   const tenant = await pool.query('SELECT email, name FROM users WHERE id = $1', [request.tenant_id]);
 
   if (tenant.rows.length > 0) {
-    const statusMessage = {
+    const statusMessage: Record<string, string> = {
       approved: 'Your request has been approved! The owner will contact you to schedule a meeting.',
       rejected: 'Your request has been rejected. You can search for other properties.',
       meeting_scheduled: `Meeting scheduled for ${meetingTime ? new Date(meetingTime).toLocaleString() : 'the scheduled time'}.`,
@@ -107,14 +118,14 @@ export const updateRequestStatus = async (requestId: string, status: RequestStat
   return result.rows[0];
 };
 
-export const markPaymentCompleted = async (requestId: string) => {
+export const markPaymentCompleted = async (requestId: string, tenantId: string) => {
   const result = await pool.query(
     `UPDATE rental_requests SET
        payment_completed = TRUE,
        updated_at = CURRENT_TIMESTAMP
-     WHERE id = $1
+     WHERE id = $1 AND tenant_id = $2
      RETURNING *`,
-    [requestId]
+    [requestId, tenantId]
   );
-  return result.rows[0];
+  return result.rows[0] || null;
 };

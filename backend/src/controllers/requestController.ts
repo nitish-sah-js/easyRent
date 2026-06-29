@@ -35,9 +35,14 @@ export const getTenantRequests = async (req: AuthRequest, res: Response): Promis
 
 export const updateStatus = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
+    const ownerId = req.user!.id;
     const { status, meeting_time } = req.body;
-    const request = await updateRequestStatus(id, status, meeting_time ? new Date(meeting_time) : undefined);
+    const request = await updateRequestStatus(id, ownerId, status, meeting_time ? new Date(meeting_time) : undefined);
+    if (!request) {
+      res.status(404).json({ error: 'Request not found' });
+      return;
+    }
     res.json({ message: 'Request status updated', request });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -46,8 +51,13 @@ export const updateStatus = async (req: AuthRequest, res: Response): Promise<voi
 
 export const completePayment = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const request = await markPaymentCompleted(id);
+    const id = req.params.id as string;
+    const tenantId = req.user!.id;
+    const request = await markPaymentCompleted(id, tenantId);
+    if (!request) {
+      res.status(404).json({ error: 'Request not found' });
+      return;
+    }
     res.json({ message: 'Payment completed', request });
   } catch (error: any) {
     res.status(400).json({ error: error.message });

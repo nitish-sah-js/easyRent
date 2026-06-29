@@ -1,22 +1,42 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { authService } from '../services/api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useAuth } from '../context/AuthContext';
+import { useTheme, ThemeMode } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { ScreenContainer, Input, OptionGroup, Button, Badge, DropdownPicker } from '../components';
+import { CITIES, AREAS, DISTRICTS } from '../constants/locations';
+
+const cityOptions = CITIES.map((c) => ({ label: c, value: c }));
+const areaOptions = AREAS.map((a) => ({ label: a, value: a }));
+const districtOptions = DISTRICTS.map((d) => ({ label: d, value: d }));
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
 };
 
+const defaultPreferences = {
+  gender: 'any',
+  household_type: 'any',
+  marital_status: 'any',
+  preference: 'room',
+  roommates: 0,
+  budget: 0,
+  male_adults: 0,
+  female_adults: 0,
+  children: 0,
+  preferred_district: '',
+  preferred_city: '',
+  preferred_area: '',
+};
+
 export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
+  const { signOut } = useAuth();
+  const { colors, type: typo, spacing, mode, setMode } = useTheme();
+  const toast = useToast();
   const [user, setUser] = useState<any>(null);
-  const [preferences, setPreferences] = useState({
-    gender: 'any',
-    marital_status: 'any',
-    roommates: 0,
-    budget: 0,
-    preference: 'any',
-  });
+  const [preferences, setPreferences] = useState({ ...defaultPreferences });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -27,132 +47,129 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
     try {
       const userData = await authService.getProfile();
       setUser(userData.user);
-
       const prefData = await authService.getPreferences();
-      if (prefData.preferences) {
-        setPreferences(prefData.preferences);
+      const p = prefData.preferences;
+      if (p && Object.keys(p).length > 0) {
+        setPreferences({
+          gender: p.gender ?? 'any',
+          household_type: p.household_type ?? 'any',
+          marital_status: p.marital_status ?? 'any',
+          preference: p.preference && p.preference !== 'any' ? p.preference : 'room',
+          roommates: Number(p.roommates) || 0,
+          budget: Number(p.budget) || 0,
+          male_adults: Number(p.male_adults) || 0,
+          female_adults: Number(p.female_adults) || 0,
+          children: Number(p.children) || 0,
+          preferred_district: p.preferred_district ?? '',
+          preferred_city: p.preferred_city ?? '',
+          preferred_area: p.preferred_area ?? '',
+        });
       }
     } catch (error: any) {
-      Alert.alert('Error', 'Failed to load profile');
+      toast.error('Failed to load profile');
     } finally {
       setLoading(false);
     }
   };
 
+  const update = (patch: Partial<typeof preferences>) => setPreferences((prev) => ({ ...prev, ...patch }));
+
+  const numberField = (label: string, value: number, onChange: (n: number) => void) => (
+    <Input label={label} value={String(value)} onChangeText={(v) => onChange(parseInt(v) || 0)} keyboardType="numeric" />
+  );
+
   const handleSavePreferences = async () => {
     try {
-      await authService.updatePreferences(preferences);
-      Alert.alert('Success', 'Preferences saved!');
+      const isOwner = user?.role === 'owner';
+      const payload = isOwner
+        ? { gender: preferences.gender, household_type: preferences.household_type, marital_status: preferences.marital_status }
+        : {
+            gender: preferences.gender,
+            household_type: preferences.household_type,
+            marital_status: preferences.marital_status,
+            preference: preferences.preference,
+            budget: preferences.budget,
+            roommates: preferences.preference === 'room' ? preferences.roommates : 0,
+            male_adults: preferences.preference === 'flat' ? preferences.male_adults : 0,
+            female_adults: preferences.preference === 'flat' ? preferences.female_adults : 0,
+            children: preferences.preference === 'flat' ? preferences.children : 0,
+            preferred_district: preferences.preferred_district,
+            preferred_city: preferences.preferred_city,
+            preferred_area: preferences.preferred_area,
+          };
+      await authService.updatePreferences(payload);
+      toast.success('Preferences saved');
     } catch (error: any) {
-      Alert.alert('Error', 'Failed to save preferences');
+      toast.error('Failed to save preferences');
     }
   };
 
-  const handleLogout = async () => {
-    await AsyncStorage.removeItem('token');
-    await AsyncStorage.removeItem('user');
-    navigation.replace('Auth');
-  };
-
   if (loading) {
-    return <View style={styles.container}><ActivityIndicator size="large" /></View>;
+    return (
+      <ScreenContainer center>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </ScreenContainer>
+    );
   }
 
+  const isOwner = user?.role === 'owner';
+
+  const renderTenant = () => (
+    <>
+      <OptionGroup label="Your Gender" value={preferences.gender} onChange={(v) => update({ gender: v })} options={[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]} />
+      <OptionGroup label="Living As" value={preferences.household_type} onChange={(v) => update({ household_type: v })} options={[{ value: 'individual', label: 'Individual' }, { value: 'family', label: 'Family' }]} />
+      <OptionGroup label="Marital Status" value={preferences.marital_status} onChange={(v) => update({ marital_status: v })} options={[{ value: 'bachelor', label: 'Bachelor' }, { value: 'married', label: 'Married' }]} />
+      <OptionGroup label="Property Type Wanted" value={preferences.preference} onChange={(v) => update({ preference: v })} options={[{ value: 'room', label: 'Room' }, { value: 'flat', label: 'Flat' }]} />
+
+      <View style={{ marginTop: spacing.sm }}>
+        {preferences.preference === 'room' && numberField('Number of Roommates', preferences.roommates, (n) => update({ roommates: n }))}
+        {preferences.preference === 'flat' && (
+          <>
+            {numberField('Male Adults', preferences.male_adults, (n) => update({ male_adults: n }))}
+            {numberField('Female Adults', preferences.female_adults, (n) => update({ female_adults: n }))}
+            {numberField('Children', preferences.children, (n) => update({ children: n }))}
+          </>
+        )}
+        <Input label="Budget" value={String(preferences.budget)} onChangeText={(v) => update({ budget: parseFloat(v) || 0 })} keyboardType="numeric" />
+      </View>
+
+      <Text style={[typo.h2, { color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm }]}>Preferred Location</Text>
+      <DropdownPicker placeholder="District" value={preferences.preferred_district} options={districtOptions} onChange={(v) => update({ preferred_district: v })} />
+      <DropdownPicker placeholder="City" value={preferences.preferred_city} options={cityOptions} onChange={(v) => update({ preferred_city: v })} />
+      <DropdownPicker placeholder="Area" value={preferences.preferred_area} options={areaOptions} onChange={(v) => update({ preferred_area: v })} />
+    </>
+  );
+
+  const renderOwner = () => (
+    <>
+      <OptionGroup label="Gender Preference" value={preferences.gender} onChange={(v) => update({ gender: v })} options={[{ value: 'male', label: 'Male only' }, { value: 'female', label: 'Female only' }, { value: 'any', label: 'Any' }]} />
+      <OptionGroup label="Household Preference" value={preferences.household_type} onChange={(v) => update({ household_type: v })} options={[{ value: 'individual', label: 'Individuals' }, { value: 'family', label: 'Family' }, { value: 'any', label: 'Any' }]} />
+      <OptionGroup label="Marital Status Preference" value={preferences.marital_status} onChange={(v) => update({ marital_status: v })} options={[{ value: 'bachelor', label: 'Bachelor' }, { value: 'married', label: 'Married' }, { value: 'any', label: 'Any' }]} />
+    </>
+  );
+
   return (
-    <View style={styles.container}>
-      <View style={styles.profileHeader}>
-        <Text style={styles.userName}>{user?.name}</Text>
-        <Text style={styles.userEmail}>{user?.email}</Text>
-        <View style={styles.roleBadge}>
-          <Text style={styles.roleText}>{user?.role?.toUpperCase()}</Text>
-        </View>
+    <ScreenContainer scroll>
+      <View style={{ alignItems: 'center', marginBottom: spacing.xl }}>
+        <Text style={[typo.h1, { color: colors.text }]}>{user?.name}</Text>
+        <Text style={[typo.body, { color: colors.textMuted, marginTop: 2, marginBottom: spacing.sm }]}>{user?.email}</Text>
+        <Badge label={String(user?.role || '').toUpperCase()} />
       </View>
 
-      <Text style={styles.sectionTitle}>Preferences</Text>
-
-      <Text style={styles.label}>Gender Preference</Text>
-      <View style={styles.optionsRow}>
-        {['male', 'female', 'any'].map((opt) => (
-          <TouchableOpacity
-            key={opt}
-            style={[styles.optionButton, preferences.gender === opt && styles.optionButtonActive]}
-            onPress={() => setPreferences({ ...preferences, gender: opt })}
-          >
-            <Text style={[styles.optionText, preferences.gender === opt && styles.optionTextActive]}>{opt}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <Text style={styles.label}>Marital Status</Text>
-      <View style={styles.optionsRow}>
-        {['bachelor', 'married', 'any'].map((opt) => (
-          <TouchableOpacity
-            key={opt}
-            style={[styles.optionButton, preferences.marital_status === opt && styles.optionButtonActive]}
-            onPress={() => setPreferences({ ...preferences, marital_status: opt })}
-          >
-            <Text style={[styles.optionText, preferences.marital_status === opt && styles.optionTextActive]}>{opt}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <Text style={styles.label}>Max Roommates</Text>
-      <TextInput
-        style={styles.input}
-        value={String(preferences.roommates)}
-        onChangeText={(val) => setPreferences({ ...preferences, roommates: parseInt(val) || 0 })}
-        keyboardType="numeric"
+      <Text style={[typo.h2, { color: colors.text, marginBottom: spacing.sm }]}>Appearance</Text>
+      <OptionGroup
+        value={mode}
+        onChange={(v) => setMode(v as ThemeMode)}
+        options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]}
       />
 
-      <Text style={styles.label}>Budget</Text>
-      <TextInput
-        style={styles.input}
-        value={String(preferences.budget)}
-        onChangeText={(val) => setPreferences({ ...preferences, budget: parseFloat(val) || 0 })}
-        keyboardType="numeric"
-      />
+      <Text style={[typo.h2, { color: colors.text, marginTop: spacing.xl, marginBottom: spacing.sm }]}>
+        {isOwner ? 'Tenant Preferences' : 'My Preferences'}
+      </Text>
+      {isOwner ? renderOwner() : renderTenant()}
 
-      <Text style={styles.label}>Property Type</Text>
-      <View style={styles.optionsRow}>
-        {['room', 'flat', 'any'].map((opt) => (
-          <TouchableOpacity
-            key={opt}
-            style={[styles.optionButton, preferences.preference === opt && styles.optionButtonActive]}
-            onPress={() => setPreferences({ ...preferences, preference: opt })}
-          >
-            <Text style={[styles.optionText, preferences.preference === opt && styles.optionTextActive]}>{opt}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <TouchableOpacity style={styles.saveButton} onPress={handleSavePreferences}>
-        <Text style={styles.saveButtonText}>Save Preferences</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-        <Text style={styles.logoutButtonText}>Logout</Text>
-      </TouchableOpacity>
-    </View>
+      <Button title="Save Preferences" icon="save" onPress={handleSavePreferences} fullWidth style={{ marginTop: spacing.xl }} />
+      <Button title="Logout" icon="log-out-outline" variant="danger" onPress={signOut} fullWidth style={{ marginTop: spacing.sm }} />
+    </ScreenContainer>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: '#fff' },
-  profileHeader: { alignItems: 'center', marginBottom: 30 },
-  userName: { fontSize: 24, fontWeight: 'bold' },
-  userEmail: { color: '#666', marginTop: 5 },
-  roleBadge: { backgroundColor: '#2196F3', paddingHorizontal: 15, paddingVertical: 5, borderRadius: 15, marginTop: 10 },
-  roleText: { color: '#fff', fontWeight: '600' },
-  sectionTitle: { fontSize: 18, fontWeight: '600', marginBottom: 15 },
-  label: { fontSize: 14, color: '#666', marginTop: 15, marginBottom: 5 },
-  optionsRow: { flexDirection: 'row' },
-  optionButton: { flex: 1, padding: 10, borderWidth: 1, borderColor: '#ddd', marginHorizontal: 3, borderRadius: 8, alignItems: 'center' },
-  optionButtonActive: { backgroundColor: '#2196F3', borderColor: '#2196F3' },
-  optionText: { color: '#333' },
-  optionTextActive: { color: '#fff' },
-  input: { borderWidth: 1, borderColor: '#ddd', padding: 15, borderRadius: 8 },
-  saveButton: { backgroundColor: '#2196F3', padding: 15, borderRadius: 8, alignItems: 'center', marginTop: 20 },
-  saveButtonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  logoutButton: { padding: 15, borderWidth: 1, borderColor: '#f44336', borderRadius: 8, alignItems: 'center', marginTop: 10 },
-  logoutButtonText: { color: '#f44336', fontSize: 16 },
-});

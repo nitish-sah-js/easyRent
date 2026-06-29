@@ -1,14 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import { notificationService } from '../services/api';
 import { Notification } from '../types';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { ScreenContainer, Button, Card, EmptyState } from '../components';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
 };
 
 export const NotificationsScreen: React.FC<Props> = ({ navigation }) => {
+  const { colors, type: typo, spacing } = useTheme();
+  const toast = useToast();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -21,7 +26,7 @@ export const NotificationsScreen: React.FC<Props> = ({ navigation }) => {
       const data = await notificationService.getAll();
       setNotifications(data.notifications || []);
     } catch (error: any) {
-      Alert.alert('Error', 'Failed to load notifications');
+      toast.error('Failed to load notifications');
     } finally {
       setLoading(false);
     }
@@ -32,54 +37,55 @@ export const NotificationsScreen: React.FC<Props> = ({ navigation }) => {
       await notificationService.markAsRead(id);
       loadNotifications();
     } catch (error: any) {
-      Alert.alert('Error', 'Failed to mark as read');
+      toast.error('Failed to mark as read');
+    }
+  };
+
+  const handleMarkAll = async () => {
+    try {
+      await notificationService.markAllAsRead();
+      loadNotifications();
+    } catch (error: any) {
+      toast.error('Failed to update notifications');
     }
   };
 
   const renderNotification = ({ item }: { item: Notification }) => (
-    <TouchableOpacity
-      style={[styles.notificationCard, !item.is_read && styles.unreadCard]}
+    <Card
       onPress={() => !item.is_read && handleMarkAsRead(item.id)}
+      style={!item.is_read ? { borderLeftWidth: 4, borderLeftColor: colors.primary } : undefined}
     >
-      <Text style={styles.notificationTitle}>{item.title}</Text>
-      <Text style={styles.notificationMessage}>{item.message}</Text>
-      <Text style={styles.notificationTime}>{new Date(item.created_at).toLocaleString()}</Text>
-    </TouchableOpacity>
+      <Text style={[typo.title, { color: colors.text }]}>{item.title}</Text>
+      <Text style={[typo.bodySm, { color: colors.textMuted, marginTop: 4 }]}>{item.message}</Text>
+      <Text style={[typo.caption, { color: colors.textSubtle, marginTop: 8 }]}>
+        {new Date(item.created_at).toLocaleString()}
+      </Text>
+    </Card>
   );
 
   if (loading) {
-    return <View style={styles.container}><Text>Loading...</Text></View>;
+    return (
+      <ScreenContainer center>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </ScreenContainer>
+    );
   }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Notifications</Text>
-        <TouchableOpacity onPress={async () => {
-          await notificationService.markAllAsRead();
-          loadNotifications();
-        }}>
-          <Text style={styles.markAllText}>Mark all read</Text>
-        </TouchableOpacity>
+    <ScreenContainer>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.lg }}>
+        <Text style={[typo.h1, { color: colors.text }]}>Notifications</Text>
+        <Button title="Mark all read" icon="checkmark-done" variant="ghost" size="sm" onPress={handleMarkAll} />
       </View>
-      {notifications.length === 0 ? (
-        <View style={styles.emptyState}><Text>No notifications</Text></View>
-      ) : (
-        <FlatList data={notifications} keyExtractor={(item) => item.id} renderItem={renderNotification} />
-      )}
-    </View>
+
+      <FlatList
+        data={notifications}
+        keyExtractor={(item) => item.id}
+        renderItem={renderNotification}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
+        ListEmptyComponent={<EmptyState icon="notifications-outline" title="No notifications" subtitle="You're all caught up." />}
+      />
+    </ScreenContainer>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: '#f5f5f5' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  title: { fontSize: 24, fontWeight: 'bold' },
-  markAllText: { color: '#2196F3' },
-  notificationCard: { backgroundColor: '#fff', padding: 15, borderRadius: 8, marginBottom: 10 },
-  unreadCard: { borderLeftWidth: 4, borderLeftColor: '#2196F3' },
-  notificationTitle: { fontSize: 16, fontWeight: '600' },
-  notificationMessage: { color: '#666', marginTop: 5 },
-  notificationTime: { color: '#999', marginTop: 10, fontSize: 12 },
-  emptyState: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-});

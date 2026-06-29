@@ -25,17 +25,21 @@ export interface Property {
   room_desc_id?: string;
   flat_desc_id?: string;
   description?: Room[] | Flat[];
+  // Signed, time-limited URLs for `pics` (which stores object keys), added by the API on read.
+  pic_urls?: string[];
+  // Lowest matching room/flat rent, returned by the search endpoint
+  rent_price?: number;
 }
 
 export interface Room {
   id: string;
   property_id: string;
-  size: string;
+  size?: string;
   rent_price: number;
   expected_tenant: {
     gender: 'male' | 'female' | 'any';
+    household: 'individual' | 'family' | 'any';
     marital_status: 'bachelor' | 'married' | 'any';
-    occupation: 'student' | 'working' | 'any';
     max_roommates: number;
   };
 }
@@ -45,10 +49,11 @@ export interface Flat {
   property_id: string;
   rent_price: number;
   no_of_rooms: number;
-  bathrooms: number;
-  kitchens: number;
+  bathrooms?: number;
+  kitchens?: number;
   tenant_expectations: {
-    type: 'family' | 'individuals' | 'any';
+    type: 'individual' | 'family' | 'any';
+    marital_status: 'bachelor' | 'married' | 'any';
     max_flatmates: number;
   };
 }
@@ -60,6 +65,11 @@ export interface RentalRequest {
   status: 'pending' | 'approved' | 'rejected' | 'meeting_scheduled';
   payment_completed: boolean;
   meeting_time?: string;
+  // Fields joined in by the API (owner/tenant request listings)
+  tenant_name?: string;
+  tenant_email?: string;
+  location?: PropertyLocation;
+  type?: 'room' | 'flat';
 }
 
 export interface Notification {
@@ -73,10 +83,14 @@ export interface Notification {
 
 export interface UserPreference {
   gender: 'male' | 'female' | 'any';
+  household_type: 'individual' | 'family' | 'any';
   marital_status: 'bachelor' | 'married' | 'any';
   roommates: number;
   budget: number;
   preference: 'room' | 'flat' | 'any';
+  male_adults: number;
+  female_adults: number;
+  children: number;
 }
 
 export interface PropertyFilters {
@@ -91,3 +105,17 @@ export interface PropertyFilters {
   maritalStatus?: string;
   occupation?: string;
 }
+
+export type AuthStackParamList = {
+  Login: undefined;
+  Register: undefined;
+};
+
+export type RootStackParamList = {
+  OwnerMain: undefined;
+  TenantMain: undefined;
+  AddProperty: undefined;
+  EditProperty: { property: Property };
+  PropertyDetail: { id: string };
+  ScheduleMeeting: { request: RentalRequest };
+};

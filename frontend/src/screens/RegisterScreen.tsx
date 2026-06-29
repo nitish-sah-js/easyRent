@@ -1,93 +1,105 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { authService } from '../services/api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { ScreenContainer, Input, Button, OptionGroup } from '../components';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
 };
 
 export const RegisterScreen: React.FC<Props> = ({ navigation }) => {
+  const { colors, type: typo, spacing, radius } = useTheme();
+  const toast = useToast();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'owner' | 'tenant'>('tenant');
   const [loading, setLoading] = useState(false);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
 
   const handleRegister = async () => {
     if (!email || !name || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
+      toast.error('Please fill in all fields');
       return;
     }
-
     setLoading(true);
     try {
-      const data = await authService.register(email, name, password, role);
-      Alert.alert('Success', 'Registration successful! Please login.');
+      await authService.register(email, name, password, role);
+      toast.success('Registration successful! Please log in.');
       navigation.navigate('Login');
     } catch (error: any) {
-      Alert.alert('Registration Failed', error.response?.data?.error || 'Something went wrong');
+      toast.error(error.response?.data?.error || 'Registration failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Create Account</Text>
+    <ScreenContainer scroll maxWidth={480}>
+      <View style={{ flex: 1 }} />
+      <View style={{ alignItems: 'center', marginBottom: spacing.xl }}>
+        <View
+          style={{
+            width: 64,
+            height: 64,
+            borderRadius: radius.lg,
+            backgroundColor: colors.primary,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="person-add" size={30} color={colors.onPrimary} />
+        </View>
+        <Text style={[typo.display, { color: colors.text, marginTop: spacing.md }]}>Create Account</Text>
+      </View>
 
-      <TextInput style={styles.input} placeholder="Full Name" value={name} onChangeText={setName} />
-
-      <TextInput
-        style={styles.input}
+      <Input
+        placeholder="Full Name"
+        value={name}
+        onChangeText={setName}
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => emailRef.current?.focus()}
+      />
+      <Input
+        ref={emailRef}
         placeholder="Email"
         value={email}
         onChangeText={setEmail}
         keyboardType="email-address"
         autoCapitalize="none"
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => passwordRef.current?.focus()}
+      />
+      <Input
+        ref={passwordRef}
+        placeholder="Password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        returnKeyType="go"
+        onSubmitEditing={handleRegister}
       />
 
-      <TextInput style={styles.input} placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry />
+      <OptionGroup
+        label="I want to"
+        options={[
+          { value: 'tenant', label: 'Find a Room' },
+          { value: 'owner', label: 'List Property' },
+        ]}
+        value={role}
+        onChange={(v) => setRole(v as 'owner' | 'tenant')}
+      />
 
-      <Text style={styles.label}>I want to:</Text>
-      <View style={styles.roleContainer}>
-        <TouchableOpacity
-          style={[styles.roleButton, role === 'tenant' && styles.roleButtonActive]}
-          onPress={() => setRole('tenant')}
-        >
-          <Text style={[styles.roleText, role === 'tenant' && styles.roleTextActive]}>Find a Room</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.roleButton, role === 'owner' && styles.roleButtonActive]}
-          onPress={() => setRole('owner')}
-        >
-          <Text style={[styles.roleText, role === 'owner' && styles.roleTextActive]}>List Property</Text>
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity style={styles.button} onPress={handleRegister} disabled={loading}>
-        {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Register</Text>}
-      </TouchableOpacity>
-
-      <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-        <Text style={styles.link}>Already have an account? Login</Text>
-      </TouchableOpacity>
-    </View>
+      <Button title="Register" onPress={handleRegister} loading={loading} fullWidth style={{ marginTop: spacing.md }} />
+      <Button title="Already have an account? Login" variant="ghost" onPress={() => navigation.navigate('Login')} style={{ marginTop: spacing.xs }} />
+      <View style={{ flex: 1 }} />
+    </ScreenContainer>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, justifyContent: 'center', backgroundColor: '#fff' },
-  title: { fontSize: 28, fontWeight: 'bold', textAlign: 'center', marginBottom: 30 },
-  input: { borderWidth: 1, borderColor: '#ddd', padding: 15, marginBottom: 15, borderRadius: 8 },
-  label: { fontSize: 16, marginBottom: 10 },
-  roleContainer: { flexDirection: 'row', marginBottom: 20 },
-  roleButton: { flex: 1, padding: 15, borderWidth: 1, borderColor: '#ddd', marginHorizontal: 5, borderRadius: 8, alignItems: 'center' },
-  roleButtonActive: { backgroundColor: '#2196F3', borderColor: '#2196F3' },
-  roleText: { fontSize: 14 },
-  roleTextActive: { color: '#fff' },
-  button: { backgroundColor: '#2196F3', padding: 15, borderRadius: 8, alignItems: 'center' },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: '600' },
-  link: { color: '#2196F3', textAlign: 'center', marginTop: 15 },
-});

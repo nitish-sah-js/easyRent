@@ -39,7 +39,7 @@ export const login = async (email: string, password: string) => {
   const token = jwt.sign(
     { id: user.id, email: user.email, role: user.role },
     config.jwtSecret,
-    { expiresIn: config.jwtExpiresIn }
+    { expiresIn: config.jwtExpiresIn } as jwt.SignOptions
   );
 
   return {
@@ -70,24 +70,53 @@ export const updateUserPreference = async (
   userId: string,
   preferences: {
     gender?: string;
+    household_type?: string;
     marital_status?: string;
     roommates?: number;
     budget?: number;
     preference?: string;
+    male_adults?: number;
+    female_adults?: number;
+    children?: number;
+    preferred_district?: string;
+    preferred_city?: string;
+    preferred_area?: string;
   }
 ) => {
   const result = await pool.query(
-    `INSERT INTO user_preferences (user_id, gender, marital_status, roommates, budget, preference)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO user_preferences
+       (user_id, gender, household_type, marital_status, roommates, budget, preference, male_adults, female_adults, children, preferred_district, preferred_city, preferred_area)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      ON CONFLICT (user_id) DO UPDATE SET
        gender = COALESCE($2, user_preferences.gender),
-       marital_status = COALESCE($3, user_preferences.marital_status),
-       roommates = COALESCE($4, user_preferences.roommates),
-       budget = COALESCE($5, user_preferences.budget),
-       preference = COALESCE($6, user_preferences.preference),
+       household_type = COALESCE($3, user_preferences.household_type),
+       marital_status = COALESCE($4, user_preferences.marital_status),
+       roommates = COALESCE($5, user_preferences.roommates),
+       budget = COALESCE($6, user_preferences.budget),
+       preference = COALESCE($7, user_preferences.preference),
+       male_adults = COALESCE($8, user_preferences.male_adults),
+       female_adults = COALESCE($9, user_preferences.female_adults),
+       children = COALESCE($10, user_preferences.children),
+       preferred_district = COALESCE($11, user_preferences.preferred_district),
+       preferred_city = COALESCE($12, user_preferences.preferred_city),
+       preferred_area = COALESCE($13, user_preferences.preferred_area),
        updated_at = CURRENT_TIMESTAMP
      RETURNING *`,
-    [userId, preferences.gender, preferences.marital_status, preferences.roommates, preferences.budget, preferences.preference]
+    [
+      userId,
+      preferences.gender,
+      preferences.household_type,
+      preferences.marital_status,
+      preferences.roommates,
+      preferences.budget,
+      preferences.preference,
+      preferences.male_adults,
+      preferences.female_adults,
+      preferences.children,
+      preferences.preferred_district,
+      preferences.preferred_city,
+      preferences.preferred_area,
+    ]
   );
 
   return result.rows[0];

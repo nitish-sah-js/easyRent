@@ -31,7 +31,7 @@ export const getAll = async (req: AuthRequest, res: Response): Promise<void> => 
 
 export const markRead = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
     await markAsRead(id);
     res.json({ message: 'Notification marked as read' });
   } catch (error: any) {

@@ -1,19 +1,52 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
-import { propertyService } from '../services/api';
+import React, { useCallback, useState } from 'react';
+import { FlatList, Text, View } from 'react-native';
+import { propertyService, recommendationService } from '../services/api';
 import { Property } from '../types';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useFocusEffect } from '@react-navigation/native';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { ScreenContainer, DropdownPicker, OptionGroup, Button, Card, Thumbnail, Badge, EmptyState } from '../components';
+import { CITIES, AREAS, DISTRICTS } from '../constants/locations';
+
+const cityOptions = CITIES.map((c) => ({ label: c, value: c }));
+const areaOptions = AREAS.map((a) => ({ label: a, value: a }));
+const districtOptions = DISTRICTS.map((d) => ({ label: d, value: d }));
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
 };
 
 export const TenantSearchScreen: React.FC<Props> = ({ navigation }) => {
+  const { colors, type: typo, spacing } = useTheme();
+  const toast = useToast();
   const [city, setCity] = useState('');
   const [area, setArea] = useState('');
-  const [type, setType] = useState<'room' | 'flat' | ''>('');
+  const [district, setDistrict] = useState('');
+  const [propType, setPropType] = useState<'room' | 'flat' | ''>('');
   const [properties, setProperties] = useState<Property[]>([]);
+  const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [recommendations, setRecommendations] = useState<Property[]>([]);
+  const [recsLoading, setRecsLoading] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadRecommendations();
+    }, [])
+  );
+
+  const loadRecommendations = async () => {
+    setRecsLoading(true);
+    try {
+      const data = await recommendationService.getRecommendations();
+      setRecommendations(data.properties || []);
+    } catch {
+      // non-fatal
+    } finally {
+      setRecsLoading(false);
+    }
+  };
 
   const handleSearch = async () => {
     setLoading(true);
@@ -21,67 +54,88 @@ export const TenantSearchScreen: React.FC<Props> = ({ navigation }) => {
       const filters: any = {};
       if (city) filters.city = city;
       if (area) filters.area = area;
-      if (type) filters.type = type;
-
+      if (district) filters.district = district;
+      if (propType) filters.type = propType;
       const data = await propertyService.search(filters);
       setProperties(data.properties || []);
+      setSearched(true);
     } catch (error: any) {
-      Alert.alert('Search Failed', error.response?.data?.error || 'Something went wrong');
+      toast.error(error.response?.data?.error || 'Search failed');
     } finally {
       setLoading(false);
     }
   };
 
+  const renderRec = ({ item }: { item: Property }) => (
+    <Card onPress={() => navigation.navigate('PropertyDetail', { id: item.id })} style={{ width: 220, marginRight: spacing.sm }}>
+      <Thumbnail uri={item.pic_urls?.[0]} height={110} style={{ marginBottom: spacing.sm }} />
+      <Badge label={item.type.toUpperCase()} />
+      <Text style={[typo.bodySm, { color: colors.text, fontWeight: '600', marginTop: 6 }]} numberOfLines={1}>
+        {item.location.area}, {item.location.city}
+      </Text>
+      <Text style={[typo.caption, { color: colors.textMuted }]} numberOfLines={1}>{item.location.landmark}</Text>
+    </Card>
+  );
+
   const renderProperty = ({ item }: { item: Property }) => (
-    <TouchableOpacity style={styles.propertyCard} onPress={() => navigation.navigate('PropertyDetail', { id: item.id })}>
-      <Text style={styles.propertyType}>{item.type.toUpperCase()}</Text>
-      <Text style={styles.propertyLocation}>{item.location.area}, {item.location.city}</Text>
-      <Text style={styles.propertyAddress}>{item.location.landmark}</Text>
-    </TouchableOpacity>
+    <Card onPress={() => navigation.navigate('PropertyDetail', { id: item.id })}>
+      <Thumbnail uri={item.pic_urls?.[0]} height={150} style={{ marginBottom: spacing.md }} />
+      <Badge label={item.type.toUpperCase()} />
+      <Text style={[typo.title, { color: colors.text, marginTop: 8 }]}>
+        {item.location.area}, {item.location.city}
+      </Text>
+      <Text style={[typo.bodySm, { color: colors.textMuted, marginTop: 2 }]}>{item.location.landmark}</Text>
+    </Card>
   );
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Find a Property</Text>
+    <ScreenContainer>
+      <Text style={[typo.h1, { color: colors.text, marginBottom: spacing.lg }]}>Find a Property</Text>
 
-      <TextInput style={styles.input} placeholder="City" value={city} onChangeText={setCity} />
-      <TextInput style={styles.input} placeholder="Area" value={area} onChangeText={setArea} />
+      <DropdownPicker placeholder="District" value={district} options={districtOptions} onChange={setDistrict} />
+      <DropdownPicker placeholder="City" value={city} options={cityOptions} onChange={setCity} />
+      <DropdownPicker placeholder="Area" value={area} options={areaOptions} onChange={setArea} />
+      <OptionGroup
+        label="Type"
+        options={[
+          { value: '', label: 'Any' },
+          { value: 'room', label: 'Room' },
+          { value: 'flat', label: 'Flat' },
+        ]}
+        value={propType}
+        onChange={(v) => setPropType(v as 'room' | 'flat' | '')}
+      />
 
-      <View style={styles.typeContainer}>
-        <TouchableOpacity style={[styles.typeButton, type === 'room' && styles.typeButtonActive]} onPress={() => setType('room')}>
-          <Text style={[styles.typeText, type === 'room' && styles.typeTextActive]}>Room</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.typeButton, type === 'flat' && styles.typeButtonActive]} onPress={() => setType('flat')}>
-          <Text style={[styles.typeText, type === 'flat' && styles.typeTextActive]}>Flat</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.typeButton, type === '' && styles.typeButtonActive]} onPress={() => setType('')}>
-          <Text style={[styles.typeText, type === '' && styles.typeTextActive]}>Any</Text>
-        </TouchableOpacity>
-      </View>
+      <Button title="Search" icon="search" onPress={handleSearch} loading={loading} fullWidth style={{ marginTop: spacing.md, marginBottom: spacing.lg }} />
 
-      <TouchableOpacity style={styles.searchButton} onPress={handleSearch}>
-        <Text style={styles.searchButtonText}>Search</Text>
-      </TouchableOpacity>
+      {recommendations.length > 0 && (
+        <>
+          <Text style={[typo.h2, { color: colors.text, marginBottom: spacing.sm }]}>Recommended for You</Text>
+          <FlatList
+            data={recommendations}
+            keyExtractor={(item) => item.id}
+            renderItem={renderRec}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginBottom: spacing.lg }}
+          />
+        </>
+      )}
 
-      <FlatList data={properties} keyExtractor={(item) => item.id} renderItem={renderProperty} style={styles.list} />
-    </View>
+      <FlatList
+        data={properties}
+        keyExtractor={(item) => item.id}
+        renderItem={renderProperty}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
+        ListEmptyComponent={
+          <EmptyState
+            icon="search"
+            title={searched ? 'No properties found' : 'Search for a place'}
+            subtitle={searched ? 'Try a different city, area, or type.' : 'Filter by city, area, or property type.'}
+          />
+        }
+      />
+    </ScreenContainer>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: '#f5f5f5' },
-  title: { fontSize: 24, fontWeight: 'bold', marginBottom: 20 },
-  input: { backgroundColor: '#fff', padding: 15, marginBottom: 10, borderRadius: 8 },
-  typeContainer: { flexDirection: 'row', marginBottom: 15 },
-  typeButton: { flex: 1, padding: 10, backgroundColor: '#fff', marginHorizontal: 3, borderRadius: 8, alignItems: 'center' },
-  typeButtonActive: { backgroundColor: '#2196F3' },
-  typeText: { color: '#333' },
-  typeTextActive: { color: '#fff' },
-  searchButton: { backgroundColor: '#2196F3', padding: 15, borderRadius: 8, alignItems: 'center', marginBottom: 20 },
-  searchButtonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  list: { flex: 1 },
-  propertyCard: { backgroundColor: '#fff', padding: 15, marginBottom: 10, borderRadius: 8 },
-  propertyType: { color: '#2196F3', fontWeight: 'bold', fontSize: 12 },
-  propertyLocation: { fontSize: 18, fontWeight: '600', marginTop: 5 },
-  propertyAddress: { color: '#666', marginTop: 5 },
-});

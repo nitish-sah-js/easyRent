@@ -34,11 +34,10 @@ export const propertyValidation = [
 
 export const roomValidation = [
   body('property_id').isUUID(),
-  body('size').notEmpty(),
   body('rent_price').isFloat({ min: 0 }),
   body('expected_tenant.gender').isIn(['male', 'female', 'any']),
+  body('expected_tenant.household').isIn(['individual', 'family', 'any']),
   body('expected_tenant.marital_status').isIn(['bachelor', 'married', 'any']),
-  body('expected_tenant.occupation').isIn(['student', 'working', 'any']),
   body('expected_tenant.max_roommates').isInt({ min: 0 }),
 ];
 
@@ -46,8 +45,33 @@ export const flatValidation = [
   body('property_id').isUUID(),
   body('rent_price').isFloat({ min: 0 }),
   body('no_of_rooms').isInt({ min: 1 }),
-  body('bathrooms').isInt({ min: 0 }),
-  body('kitchens').isInt({ min: 0 }),
-  body('tenant_expectations.type').isIn(['family', 'individuals', 'any']),
+  body('tenant_expectations.type').isIn(['individual', 'family', 'any']),
+  body('tenant_expectations.marital_status').isIn(['bachelor', 'married', 'any']),
   body('tenant_expectations.max_flatmates').isInt({ min: 0 }),
+];
+
+export const propertyUpdateValidation = [
+  body('location.landmark').optional().notEmpty(),
+  body('location.area').optional().notEmpty(),
+  body('location.city').optional().notEmpty(),
+  body('location.district').optional().notEmpty(),
+  body('type').optional().isIn(['room', 'flat']),
+  body('no_of_rooms').optional().isInt({ min: 0 }),
+  body('no_of_flats').optional().isInt({ min: 0 }),
+];
+
+export const roomUpdateValidation = [
+  body('rent_price').optional().isFloat({ min: 0 }),
+  body('expected_tenant.gender').optional().isIn(['male', 'female', 'any']),
+  body('expected_tenant.household').optional().isIn(['individual', 'family', 'any']),
+  body('expected_tenant.marital_status').optional().isIn(['bachelor', 'married', 'any']),
+  body('expected_tenant.max_roommates').optional().isInt({ min: 0 }),
+];
+
+export const flatUpdateValidation = [
+  body('rent_price').optional().isFloat({ min: 0 }),
+  body('no_of_rooms').optional().isInt({ min: 1 }),
+  body('tenant_expectations.type').optional().isIn(['individual', 'family', 'any']),
+  body('tenant_expectations.marital_status').optional().isIn(['bachelor', 'married', 'any']),
+  body('tenant_expectations.max_flatmates').optional().isInt({ min: 0 }),
 ];

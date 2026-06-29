@@ -60,14 +60,30 @@ export const initDatabase = async (): Promise<void> => {
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       gender VARCHAR(20) DEFAULT 'any',
+      household_type VARCHAR(20) DEFAULT 'any',
       marital_status VARCHAR(20) DEFAULT 'any',
       roommates INTEGER DEFAULT 0,
       budget DECIMAL(10, 2) DEFAULT 0,
       preference VARCHAR(20) DEFAULT 'any',
+      male_adults INTEGER DEFAULT 0,
+      female_adults INTEGER DEFAULT 0,
+      children INTEGER DEFAULT 0,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(user_id)
     );
+  `;
+
+  // Migrate existing databases that predate the role-specific preference fields.
+  const migrateUserPreferences = `
+    ALTER TABLE user_preferences
+      ADD COLUMN IF NOT EXISTS household_type VARCHAR(20) DEFAULT 'any',
+      ADD COLUMN IF NOT EXISTS male_adults INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS female_adults INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS children INTEGER DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS preferred_district VARCHAR(100) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS preferred_city VARCHAR(100) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS preferred_area VARCHAR(100) DEFAULT '';
   `;
 
   const createRentalRequestsTable = `
@@ -100,6 +116,7 @@ export const initDatabase = async (): Promise<void> => {
     await pool.query(createRoomsTable);
     await pool.query(createFlatsTable);
     await pool.query(createUserPreferencesTable);
+    await pool.query(migrateUserPreferences);
     await pool.query(createRentalRequestsTable);
     await pool.query(createNotificationsTable);
     console.log('Database tables initialized successfully');
