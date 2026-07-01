@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { ActivityIndicator, Alert, FlatList, Text, View } from 'react-native';
-import { propertyService } from '../services/api';
+import { propertyService, API_URL } from '../services/api';
 import { Property } from '../types';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
@@ -17,6 +17,7 @@ export const OwnerDashboardScreen: React.FC<Props> = ({ navigation }) => {
   const toast = useToast();
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -28,8 +29,13 @@ export const OwnerDashboardScreen: React.FC<Props> = ({ navigation }) => {
     try {
       const data = await propertyService.getOwnerProperties();
       setProperties(data.properties || []);
+      setLoadError(null);
     } catch (error: any) {
-      toast.error('Failed to load properties');
+      const detail = `${API_URL} — ${
+        error?.response?.data?.error || error?.message || 'Cannot reach backend.'
+      }`;
+      setLoadError(detail);
+      toast.error(`Couldn't load properties — ${detail}`);
     } finally {
       setLoading(false);
     }
@@ -92,7 +98,21 @@ export const OwnerDashboardScreen: React.FC<Props> = ({ navigation }) => {
         renderItem={renderProperty}
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
-        ListEmptyComponent={<EmptyState icon="home-outline" title="No properties yet" subtitle="Tap Add to list your first property." />}
+        refreshing={loading}
+        onRefresh={loadProperties}
+        ListEmptyComponent={
+          loadError ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title="Couldn’t load your properties"
+              subtitle={loadError}
+              actionLabel="Retry"
+              onAction={loadProperties}
+            />
+          ) : (
+            <EmptyState icon="home-outline" title="No properties yet" subtitle="Tap Add to list your first property." />
+          )
+        }
       />
     </ScreenContainer>
   );

@@ -29,6 +29,7 @@ import {
   PropertyCoordinates,
   ReverseGeocodedAddress,
   NominatimSearchBar,
+  NominatimPlace,
 } from '../components';
 
 type Props = {
@@ -91,7 +92,24 @@ export const AddPropertyScreen: React.FC<Props> = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const [placeQuery, setPlaceQuery] = useState('');
   const [refillingAddress, setRefillingAddress] = useState(false);
+  const [suppressReverseKey, setSuppressReverseKey] = useState(0);
+  const [forwardGeocoding, setForwardGeocoding] = useState(false);
+  const [pickResults, setPickResults] = useState<NominatimPlace[]>([]);
   const autoFilledOnce = useRef(false);
+  const userEditedAddressRef = useRef(false);
+  const lastForwardQueryRef = useRef<string | null>(null);
+  const forwardAbortRef = useRef<AbortController | null>(null);
+
+  const wrapFieldSetter =
+    (setter: (value: string) => void) =>
+    (value: string) => {
+      userEditedAddressRef.current = true;
+      setter(value);
+    };
+  const onChangeAddress = wrapFieldSetter(setAddress);
+  const onChangeArea = wrapFieldSetter(setArea);
+  const onChangeCity = wrapFieldSetter(setCity);
+  const onChangeDistrict = wrapFieldSetter(setDistrict);
 
   const scrollRef = useRef<ScrollView>(null);
   const titleRef = useRef<TextInput>(null);
@@ -241,6 +259,75 @@ const handleAddressAutoFill = (nextAddress: ReverseGeocodedAddress) => {
     }
   };
 
+  const handleLocateOnMap = async () => {
+    forwardAbortRef.current?.abort();
+    const controller = new AbortController();
+    forwardAbortRef.current = controller;
+    setForwardGeocoding(true);
+
+    const runSearch = async (q: string): Promise<NominatimPlace[]> => {
+      const data: any = await locationService.search(q, 5);
+      return (data?.results ?? []) as NominatimPlace[];
+    };
+
+    try {
+      const combined = [address.trim(), area.trim(), city.trim(), district.trim()]
+        .filter(Boolean)
+        .join(', ')
+        .trim();
+
+      let results: NominatimPlace[] =
+        combined.length >= 3 ? await runSearch(combined) : [];
+      if (controller.signal.aborted) return;
+
+      if (results.length === 0 && city.trim().length >= 2) {
+        results = await runSearch(city.trim());
+        if (controller.signal.aborted) return;
+      }
+
+      if (results.length === 0) {
+        toast.info('No matching location found — check the address fields or drop a pin.');
+        setPickResults([]);
+        return;
+      }
+
+      if (results.length === 1) {
+        const only = results[0];
+        const lat = Number(only.latitude);
+        const lng = Number(only.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        placeMarker(lat, lng, city.trim());
+        setPickResults([]);
+        return;
+      }
+
+      setPickResults(results);
+    } catch (error: any) {
+      if (!controller.signal.aborted) {
+        toast.error(
+          error?.response?.data?.error || error?.message || 'Could not locate address on map',
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) setForwardGeocoding(false);
+    }
+  };
+
+  const placeMarker = (lat: number, lng: number, queryLabel: string) => {
+    lastForwardQueryRef.current = queryLabel;
+    userEditedAddressRef.current = true;
+    setSuppressReverseKey((k) => k + 1);
+    setCoordinates({ latitude: lat, longitude: lng });
+  };
+
+  const handlePickResult = (place: NominatimPlace) => {
+    const lat = Number(place.latitude);
+    const lng = Number(place.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    placeMarker(lat, lng, city.trim());
+    setPickResults([]);
+  };
+
   const handleSubmit = async () => {
     if (!title.trim() || !propertyDescription.trim()) {
       toast.error('Please add a title and description');
@@ -339,6 +426,8 @@ if (!coordinates) {
           value={placeQuery}
           onChangeText={setPlaceQuery}
           onSelect={(place) => {
+            userEditedAddressRef.current = true;
+            setSuppressReverseKey((k) => k + 1);
             setCoordinates({ latitude: place.latitude, longitude: place.longitude });
             setPlaceQuery(place.shortName);
           }}
@@ -348,8 +437,12 @@ if (!coordinates) {
 
       <PropertyLocationPicker
         coordinates={coordinates}
-        onCoordinatesChange={setCoordinates}
+        onCoordinatesChange={(next) => {
+          userEditedAddressRef.current = true;
+          setCoordinates(next);
+        }}
         onAddressChange={handleAddressAutoFill}
+        suppressReverseGeocodeKey={suppressReverseKey}
       />
 
       <View style={styles.addressHeader}>
@@ -385,7 +478,7 @@ if (!coordinates) {
         label="Street"
         placeholder="Street or building address"
         value={address}
-        onChangeText={setAddress}
+        onChangeText={onChangeAddress}
         returnKeyType="next"
         onSubmitEditing={() => areaRef.current?.focus()}
         onFocus={() => scrollFieldIntoView(streetRef)}
@@ -395,7 +488,7 @@ if (!coordinates) {
         label="Area"
         placeholder="Area or locality"
         value={area}
-        onChangeText={setArea}
+        onChangeText={onChangeArea}
         returnKeyType="next"
         onSubmitEditing={() => cityRef.current?.focus()}
         onFocus={() => scrollFieldIntoView(areaRef)}
@@ -405,7 +498,7 @@ if (!coordinates) {
         label="City"
         placeholder="City"
         value={city}
-        onChangeText={setCity}
+        onChangeText={onChangeCity}
         returnKeyType="next"
         onSubmitEditing={() => districtRef.current?.focus()}
         onFocus={() => scrollFieldIntoView(cityRef)}
@@ -415,11 +508,68 @@ if (!coordinates) {
         label="State/District"
         placeholder="State or district"
         value={district}
-        onChangeText={setDistrict}
+        onChangeText={onChangeDistrict}
         returnKeyType="done"
         onSubmitEditing={() => Keyboard.dismiss()}
         onFocus={() => scrollFieldIntoView(districtRef)}
       />
+
+      <Button
+        title={forwardGeocoding ? 'Locating…' : 'Locate on map'}
+        icon="locate"
+        variant="outline"
+        fullWidth
+        loading={forwardGeocoding}
+        disabled={!city.trim() || forwardGeocoding}
+        onPress={handleLocateOnMap}
+        style={{ marginTop: spacing.sm }}
+      />
+
+      {pickResults.length > 0 ? (
+        <View style={{ marginTop: spacing.sm, gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={[typo.bodySm, { color: colors.textMuted }]}>
+              Multiple matches — pick one
+            </Text>
+            <Pressable
+              onPress={() => setPickResults([])}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss suggestions"
+              style={Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : undefined}
+            >
+              <Ionicons name="close" size={16} color={colors.textMuted} />
+            </Pressable>
+          </View>
+          {pickResults.map((place) => (
+            <Pressable
+              key={String(place.placeId)}
+              onPress={() => handlePickResult(place)}
+              style={({ pressed }: any) => [
+                {
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: radius.md,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  backgroundColor: pressed ? colors.surfaceAlt : colors.surface,
+                },
+                Platform.OS === 'web' && ({ cursor: 'pointer' } as object),
+              ]}
+            >
+              <Text style={[typo.title, { color: colors.text }]} numberOfLines={1}>
+                {place.shortName}
+              </Text>
+              <Text
+                style={[typo.bodySm, { color: colors.textMuted, marginTop: 2 }]}
+                numberOfLines={2}
+              >
+                {place.displayName}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       <Text style={[typo.h2, { color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm }]}>Photos</Text>
       <View style={styles.photoRow}>

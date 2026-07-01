@@ -32,12 +32,16 @@ const defaultPreferences = {
 };
 
 export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
-  const { signOut } = useAuth();
+  const { signOut, user: authUser } = useAuth();
   const { colors, type: typo, spacing, mode, setMode } = useTheme();
   const toast = useToast();
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<any>(authUser);
   const [preferences, setPreferences] = useState({ ...defaultPreferences });
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (authUser) setUser(authUser);
+  }, [authUser]);
 
   useEffect(() => {
     loadProfile();
@@ -46,7 +50,7 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
   const loadProfile = async () => {
     try {
       const userData = await authService.getProfile();
-      setUser(userData.user);
+      if (userData?.user) setUser(userData.user);
       const prefData = await authService.getPreferences();
       const p = prefData.preferences;
       if (p && Object.keys(p).length > 0) {
@@ -66,7 +70,11 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
         });
       }
     } catch (error: any) {
-      toast.error('Failed to load profile');
+      const detail =
+        error?.response?.data?.error ||
+        error?.message ||
+        "Can't reach backend. Showing cached profile — check API_URL matches your dev machine's LAN IP.";
+      toast.error(`Couldn't refresh profile — ${detail}`);
     } finally {
       setLoading(false);
     }

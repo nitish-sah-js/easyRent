@@ -3,7 +3,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Property } from '../types';
 import { useTheme } from '../context/ThemeContext';
-import { Thumbnail, Badge } from './index';
+import { Thumbnail } from './Thumbnail';
+import { Badge } from './Badge';
 
 export const formatDistance = (meters: number): string => {
   if (typeof meters !== 'number' || Number.isNaN(meters)) return '';

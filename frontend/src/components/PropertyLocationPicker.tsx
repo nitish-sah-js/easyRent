@@ -30,6 +30,7 @@ type Props = {
   onCoordinatesChange: (coordinates: PropertyCoordinates) => void;
   onAddressChange?: (address: ReverseGeocodedAddress) => void;
   height?: number;
+  suppressReverseGeocodeKey?: number;
 };
 
 const BENGALURU: PropertyCoordinates = { latitude: 12.9716, longitude: 77.5946 };
@@ -48,6 +49,7 @@ export const PropertyLocationPicker: React.FC<Props> = ({
   onCoordinatesChange,
   onAddressChange,
   height = 300,
+  suppressReverseGeocodeKey,
 }) => {
   const { colors, radius, spacing } = useTheme();
   const [htmlContent, setHtmlContent] = useState<string | null>(null);
@@ -113,8 +115,17 @@ export const PropertyLocationPicker: React.FC<Props> = ({
     }
   }, [onCoordinatesChange]);
 
+  const lastSeenSuppressKey = useRef<number | undefined>(suppressReverseGeocodeKey);
+
   useEffect(() => {
     if (!coordinates || !onAddressChange) return;
+    if (
+      suppressReverseGeocodeKey !== undefined &&
+      suppressReverseGeocodeKey !== lastSeenSuppressKey.current
+    ) {
+      lastSeenSuppressKey.current = suppressReverseGeocodeKey;
+      return;
+    }
 
     const timer = setTimeout(async () => {
       setGeocoding(true);
@@ -140,7 +151,7 @@ export const PropertyLocationPicker: React.FC<Props> = ({
     }, 450);
 
     return () => clearTimeout(timer);
-  }, [coordinates, onAddressChange]);
+  }, [coordinates, onAddressChange, suppressReverseGeocodeKey]);
 
   const handleMessage = useCallback(
     (message: WebviewLeafletMessage) => {

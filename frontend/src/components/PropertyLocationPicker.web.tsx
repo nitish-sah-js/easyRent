@@ -23,6 +23,7 @@ type Props = {
   onCoordinatesChange: (coordinates: PropertyCoordinates) => void;
   onAddressChange?: (address: ReverseGeocodedAddress) => void;
   height?: number;
+  suppressReverseGeocodeKey?: number;
 };
 
 const BENGALURU: PropertyCoordinates = { latitude: 12.9716, longitude: 77.5946 };
@@ -41,6 +42,7 @@ export const PropertyLocationPicker: React.FC<Props> = ({
   onCoordinatesChange,
   onAddressChange,
   height = 320,
+  suppressReverseGeocodeKey,
 }) => {
   const { colors, radius, spacing } = useTheme();
   const [locating, setLocating] = useState(false);
@@ -165,7 +167,16 @@ export const PropertyLocationPicker: React.FC<Props> = ({
     map.setView(latLng, Math.max(map.getZoom(), 15), { animate: true });
   }, [coordinates, markerIcon, selectCoordinates]);
 
+  const lastSeenSuppressKey = useRef<number | undefined>(suppressReverseGeocodeKey);
+
   useEffect(() => {
+    if (
+      suppressReverseGeocodeKey !== undefined &&
+      suppressReverseGeocodeKey !== lastSeenSuppressKey.current
+    ) {
+      lastSeenSuppressKey.current = suppressReverseGeocodeKey;
+      return;
+    }
     if (!coordinates || !onAddressChangeRef.current) return;
 
     const abortController = new AbortController();
@@ -193,7 +204,7 @@ export const PropertyLocationPicker: React.FC<Props> = ({
       abortController.abort();
       clearTimeout(geocodeTimer);
     };
-  }, [coordinates]);
+  }, [coordinates, suppressReverseGeocodeKey]);
 
   const mapElement = React.createElement('div', {
     ref: mapElementRef,

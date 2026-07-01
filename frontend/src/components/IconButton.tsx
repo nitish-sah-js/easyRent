@@ -9,9 +9,10 @@ type Props = {
   color?: string;
   size?: number;
   style?: ViewStyle;
+  accessibilityLabel?: string;
 };
 
-export const IconButton: React.FC<Props> = ({ icon, onPress, color, size = 20, style }) => {
+export const IconButton: React.FC<Props> = ({ icon, onPress, color, size = 20, style, accessibilityLabel }) => {
   const { colors, radius } = useTheme();
   const tint = color ?? colors.textMuted;
 
@@ -19,6 +20,7 @@ export const IconButton: React.FC<Props> = ({ icon, onPress, color, size = 20, s
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       hitSlop={8}
       style={(state: PressableStateCallbackType & { hovered?: boolean }) => [
         {

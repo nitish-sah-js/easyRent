@@ -11,10 +11,15 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "EasyRent uses your location to show the map and auto-fill your property address."
+        "NSLocationWhenInUseUsageDescription": "EasyRent uses your location to show the map and auto-fill your property address.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
       }
     },
-    "android": {},
+    "android": {
+      "usesCleartextTraffic": true
+    },
     "web": {},
     "extra": {
       "eas": {
